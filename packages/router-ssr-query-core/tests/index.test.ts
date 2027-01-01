@@ -1,4 +1,5 @@
 import { QueryClient } from '@tanstack/query-core'
+import { isRedirect, redirect } from '@tanstack/router-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setupCoreRouterSsrQueryIntegration } from '../src'
 
@@ -777,5 +778,26 @@ describe.runIf(gcTestsEnabled)('SSR memory', () => {
 
     expect(queryClientRef.deref()).toBeUndefined()
     expect(routerRef.deref()).toBeUndefined()
+  })
+})
+
+describe('redirects', () => {
+  it('caches a redirect that a query returns', async () => {
+    const queryClient = new QueryClient()
+    const getSession = (from: string) =>
+      queryClient.fetchQuery({
+        queryKey: ['session'],
+        staleTime: Infinity,
+        queryFn: () => redirect({ to: '/login', search: { from } }),
+      })
+
+    await getSession('/account')
+    await queryClient.invalidateQueries()
+    await getSession('/settings')
+
+    // Structural sharing merges the results of both fetches.
+    const cached = await getSession('/settings')
+    expect(isRedirect(cached)).toBe(true)
+    expect(cached.options.search).toEqual({ from: '/settings' })
   })
 })

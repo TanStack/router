@@ -115,12 +115,10 @@ function cancelRawStream(stream: ReadableStream<Uint8Array>, reason?: unknown) {
 
 /**
  * Marks a Response thrown during a server-function request so the client
- * rejects the call with it. Redirects keep their own protocol.
+ * rejects the call with it.
  */
 export function toThrownServerFnResponse(response: Response): Response {
-  return isRedirect(response)
-    ? response
-    : setProtectedResponseHeaders(response, THROWN_RESPONSE_HEADERS)
+  return setProtectedResponseHeaders(response, THROWN_RESPONSE_HEADERS)
 }
 
 /**
@@ -278,6 +276,11 @@ export const handleServerAction = async ({
     const failed = 'error' in res
     const unwrapped = failed ? res.error : res.result
 
+    // The request pipeline replies to a redirect.
+    if (isRedirect(unwrapped)) {
+      return unwrapped
+    }
+
     if (
       !isServerFn &&
       (unwrapped instanceof Response ||
@@ -288,18 +291,14 @@ export const handleServerAction = async ({
     }
 
     if (unwrapped instanceof Response) {
-      if (failed) {
-        return toThrownServerFnResponse(unwrapped)
-      }
-      if (isRedirect(unwrapped)) {
-        return unwrapped
-      }
-      return setProtectedResponseHeaders(unwrapped, RAW_RESPONSE_HEADERS)
+      return failed
+        ? toThrownServerFnResponse(unwrapped)
+        : setProtectedResponseHeaders(unwrapped, RAW_RESPONSE_HEADERS)
     }
 
     return serializeResult(res, request, getRequestSerovalPlugins())
   } catch (error: any) {
-    if (error instanceof Response) {
+    if (error instanceof Response || isRedirect(error)) {
       return error
     }
 

@@ -2070,9 +2070,7 @@ export class RouterCore<
   resolveRedirect(redirect: AnyRedirect): AnyRedirect {
     const options = redirect.options
     let href =
-      redirect.headers.get('Location') ||
-      options.href ||
-      getShownLocation(this.buildLocation(options)).publicHref
+      options.href || getShownLocation(this.buildLocation(options)).publicHref
 
     if (isDangerousProtocol(href, this.protocolAllowlist)) {
       throw new Error(
@@ -2097,8 +2095,6 @@ export class RouterCore<
     }
 
     options.href = href
-    redirect.headers.set('Location', href)
-
     return redirect
   }
 

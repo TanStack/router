@@ -31,7 +31,7 @@ describe('history normalization boundaries', () => {
       if (isServer) {
         expect(router._serverResult?.type).toBe('redirect')
         if (router._serverResult?.type === 'redirect') {
-          expect(router._serverResult.redirect.headers.get('Location')).toBe(
+          expect(router._serverResult.response.headers.get('Location')).toBe(
             '/app/target#//section',
           )
         }

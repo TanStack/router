@@ -17,6 +17,7 @@ import {
 import {
   attachRouterServerSsrUtils,
   bindSsrResponseToRequest,
+  createRedirectResponse,
   disposeSsrResponse,
   getNormalizedURL,
   getSsrResponseHeaders,
@@ -30,6 +31,7 @@ import {
   runWithStartContext,
 } from '@tanstack/start-storage-context'
 import {
+  applyProtectedHeaders,
   createFinalizedResponse,
   finalizeResponse,
   reconcileResponse,
@@ -65,6 +67,7 @@ import type {
 import type { RequestHandler, RequestOptions } from './request-handler'
 import type { StartEvent } from './internal-request-response'
 import type {
+  AnyRedirect,
   AnyRoute,
   AnyRouter,
   AnySerializationAdapter,
@@ -210,7 +213,9 @@ function throwIfMayNotDefer(): never {
 }
 
 function getResponseFromResult(result: TODO): TODO {
-  return isSsrResponse(result) || result instanceof Response
+  return isSsrResponse(result) ||
+    result instanceof Response ||
+    isRedirect(result)
     ? result
     : result?.response
 }
@@ -306,6 +311,7 @@ async function executeMiddleware(
   middlewares: Array<TODO>,
   terminal: TODO,
   ctx: PipelineContext,
+  getRouter: RouterEntry['getRouter'],
   signal: AbortSignal,
   event: StartEvent,
   terminalNext?: TODO,
@@ -491,7 +497,10 @@ async function executeMiddleware(
         }
         throw signal.reason
       }
-      if (err instanceof Response) {
+      if (isRedirect(err)) {
+        // A thrown redirect replies to the request like a returned one.
+        result = err
+      } else if (err instanceof Response) {
         // A thrown Response replies to the request. For a server function
         // call, the client rejects the call with it.
         setResponse(
@@ -499,8 +508,9 @@ async function executeMiddleware(
           caller,
         )
         return ctx
+      } else {
+        throw err
       }
-      throw err
     }
     if (depth < returnedDepth) {
       returnedDepth = depth
@@ -521,7 +531,7 @@ async function executeMiddleware(
     }
 
     if (result && result !== ctx) {
-      const response = getResponseFromResult(result)
+      let response = getResponseFromResult(result)
       // Select the replacement before reconciling: middleware may already
       // have transferred or piped the previous response's body.
       if (response !== undefined) {
@@ -535,6 +545,16 @@ async function executeMiddleware(
           returnedDepth > caller
         ) {
           adoptResponse(ctx.response)
+        }
+        if (isRedirect(response)) {
+          if (returnedDepth > caller) {
+            await resolveServerRedirect(response, getRouter)
+          }
+          // The caller can return while the router loads, too.
+          if (returnedDepth <= caller) {
+            return ctx
+          }
+          response = createRedirectReply(response, ctx.handlerType, event)
         }
         setResponse(response, caller)
       } else {
@@ -883,7 +903,7 @@ export function createStartHandler<TRegister = Register>(
           signal.throwIfAborted()
 
           if (routerInstance._serverResult?.type === 'redirect') {
-            return normalizeSsrResponse(routerInstance._serverResult.redirect)
+            return normalizeSsrResponse(routerInstance._serverResult.response)
           }
 
           earlyHints?.collectDynamic(
@@ -949,6 +969,7 @@ export function createStartHandler<TRegister = Register>(
             flattenedRequestMiddlewares.map((d) => d.options.server),
             terminal,
             middlewareCtx,
+            getRouter,
             signal,
             event,
           )
@@ -957,7 +978,14 @@ export function createStartHandler<TRegister = Register>(
         if (signal.aborted) {
           throw error
         }
-        if (error instanceof Response) {
+        if (isRedirect(error)) {
+          // Thrown while the router or the route's handlers were created.
+          await resolveServerRedirect(error, getRouter)
+          middlewareResponse = reconcileResponse(
+            createRedirectReply(error, handlerType, event),
+            event,
+          )
+        } else if (error instanceof Response) {
           middlewareResponse = reconcileResponse(error, event)
         } else if (!isServerFnRequest) {
           throw error
@@ -980,32 +1008,13 @@ export function createStartHandler<TRegister = Register>(
         }
       }
 
-      let result: SsrResponse
-      try {
-        result = normalizeSsrResponse(middlewareResponse)
-        if (isRedirect(result.response)) {
-          result = await handleRedirectResponse(
-            result,
-            getRouter,
-            signal,
-            isServerFnRequest &&
-              request.headers.get('x-tsr-serverFn') === 'true',
-            event,
-          )
-        }
-        // Request middleware can read a HEAD body, for example to compute an
-        // ETag, so it is stripped only when the response leaves the pipeline.
-        if (request.method === 'HEAD' && result.response.body !== null) {
-          const source = result.response
-          result = stripSsrResponseBody(result, 'HEAD body stripped')
-          transferResponseMetadata(source, result.response)
-        }
-      } catch (error) {
-        disposeResponseResult(
-          middlewareResponse,
-          signal.aborted ? signal.reason : error,
-        )
-        throw error
+      let result = normalizeSsrResponse(middlewareResponse)
+      // Request middleware can read a HEAD body, for example to compute an
+      // ETag, so it is stripped only when the response leaves the pipeline.
+      if (request.method === 'HEAD' && result.response.body !== null) {
+        const source = result.response
+        result = stripSsrResponseBody(result, 'HEAD body stripped')
+        transferResponseMetadata(source, result.response)
       }
       bindSsrResponseToRequest(router, result, signal)
       signal.throwIfAborted()
@@ -1044,96 +1053,75 @@ const SERIALIZED_REDIRECT_HEADERS: ReadonlyMap<string, string | null> = new Map(
   ],
 )
 
-async function handleRedirectResponse(
-  ssrResponse: SsrResponse,
+/** Resolves the `href` of a redirect that a handler or middleware returned or threw. */
+async function resolveServerRedirect(
+  redirect: AnyRedirect,
   getRouter: RouterEntry['getRouter'],
-  signal: AbortSignal,
-  serializeRedirect: boolean,
-  event: StartEvent,
-): Promise<SsrResponse> {
-  signal.throwIfAborted()
-  const redirect = ssrResponse.response
-  if (!isRedirect(redirect)) {
-    return ssrResponse
-  }
-
-  const opts = redirect.options
-  const href = redirect.headers.get('Location') || opts.href
-  if (
-    !href &&
-    opts.to &&
-    typeof opts.to === 'string' &&
-    !opts.to.startsWith('/')
-  ) {
-    throw new Error(
-      `Server side redirects must use absolute paths via the 'href' or 'to' options. The redirect() method's "to" property accepts an internal path only. Use the "href" property to provide an external URL. Received: ${JSON.stringify(opts)}`,
-    )
-  }
-
-  if (
-    !href &&
-    ['params', 'search', 'hash'].some(
-      (d) => typeof (opts as TODO)[d] === 'function',
-    )
-  ) {
-    throw new Error(
-      `Server side redirects must use static search, params, and hash values and do not support functional values. Received functional values for: ${Object.keys(
-        opts,
+): Promise<void> {
+  const options = redirect.options as TODO
+  if (!options.href) {
+    if (
+      options.to &&
+      typeof options.to === 'string' &&
+      !options.to.startsWith('/')
+    ) {
+      throw new Error(
+        `Server side redirects must use absolute paths via the 'href' or 'to' options. The redirect() method's "to" property accepts an internal path only. Use the "href" property to provide an external URL. Received: ${options.to}`,
       )
-        .filter((d) => typeof (opts as TODO)[d] === 'function')
-        .map((d) => `"${d}"`)
-        .join(', ')}`,
+    }
+    const functional = ['params', 'search', 'hash'].filter(
+      (name) => typeof options[name] === 'function',
     )
+    if (functional.length) {
+      throw new Error(
+        `Server side redirects must use static search, params, and hash values and do not support functional values. Received functional values for: ${functional
+          .map((name) => `"${name}"`)
+          .join(', ')}`,
+      )
+    }
   }
 
-  signal.throwIfAborted()
   // Unambiguous relative hrefs need no route resolution or protocol policy.
   // Every scheme falls back to the router to honor its custom allowlist.
-  if (href && !isDangerousProtocol(href, relativeRedirectProtocols)) {
-    opts.href = href
-    redirect.headers.set('Location', href)
-  } else {
-    const pendingRouter = getRouter()
-    const router = isPromise(pendingRouter)
-      ? await pendingRouter
-      : pendingRouter
-    signal.throwIfAborted()
-    // Resolves `redirect` in place.
+  if (
+    !options.href ||
+    isDangerousProtocol(options.href, relativeRedirectProtocols)
+  ) {
+    const router = await getRouter()
     router.resolveRedirect(redirect)
   }
+}
 
-  if (serializeRedirect) {
-    const redirectOptions = { ...(opts as TODO) }
-    delete redirectOptions.headers
-    redirectOptions.isSerializedRedirect = true
-    const responseHeaders = new Headers(redirect.headers)
-    responseHeaders.set('content-type', 'application/json')
-    // The client follows the href in this JSON envelope. An HTTP Location
-    // would let fetch follow it first if a response helper selected 3xx.
-    responseHeaders.delete('location')
-    responseHeaders.delete(X_TSS_RAW_RESPONSE)
-    responseHeaders.delete(X_TSS_SERIALIZED)
-    // A caller-supplied toJSON can return undefined despite the library type.
-    const body = JSON.stringify(redirectOptions) as string | undefined
-    if (body === undefined) {
-      throw new TypeError('Value is not JSON serializable')
-    }
-    // Both serialization and disposal can write helpers. Construct the envelope
-    // afterward with its final state instead of reconciling a temporary response.
-    disposeSsrResponse(ssrResponse, 'redirect response replaced')
-    return {
-      response: createFinalizedResponse(
-        body,
-        responseHeaders,
-        SERIALIZED_REDIRECT_HEADERS,
-        event,
-      ),
-      serverSsrCleanup: 'none',
-    }
+/** Creates the reply to a resolved redirect. */
+function createRedirectReply(
+  redirect: AnyRedirect,
+  handlerType: PipelineContext['handlerType'],
+  event: StartEvent,
+): Response {
+  if (
+    handlerType === 'router' ||
+    event.request.headers.get('x-tsr-serverFn') !== 'true'
+  ) {
+    return createRedirectResponse(redirect)
   }
 
-  ssrResponse.response = finalizeResponse(redirect, event)
-  return ssrResponse
+  // The client of a server function follows the href in this JSON envelope. An
+  // HTTP Location would let fetch follow it first if a response helper
+  // selected 3xx.
+  const options = redirect.options
+  const headers = new Headers(options.headers)
+  applyProtectedHeaders(SERIALIZED_REDIRECT_HEADERS, headers)
+  return createFinalizedResponse(
+    // Serialization can write response helpers, which are read afterward.
+    JSON.stringify({
+      ...options,
+      headers: undefined,
+      isSerializedRedirect: true,
+    }),
+    headers,
+    SERIALIZED_REDIRECT_HEADERS,
+    event,
+  )
 }
 
 function withParsedParams(
@@ -1266,6 +1254,7 @@ async function handleServerRoutes({
       pathname,
       handlerType: 'router',
     },
+    getRouter,
     signal,
     event,
     terminalNext,

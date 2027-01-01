@@ -62,12 +62,10 @@ describe('redirect destination classification', () => {
           redirect({ href, reloadDocument }),
         )
         expect(result.options.href).toBe(expectedHref)
-        expect(result.headers.get('Location')).toBe(expectedHref)
         expect(result.options.reloadDocument).toBe(
           external ? true : reloadDocument,
         )
         expect(router.resolveRedirect(result)).toBe(result)
-        expect(result.headers.get('Location')).toBe(expectedHref)
         expect(result.options.href).toBe(expectedHref)
         expect(result.options.reloadDocument).toBe(
           external ? true : reloadDocument,

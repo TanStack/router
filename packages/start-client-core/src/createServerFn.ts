@@ -1,6 +1,6 @@
 import { mergeHeaders } from '@tanstack/router-core/ssr/client'
 
-import { isRedirect, parseRedirect } from '@tanstack/router-core'
+import { isRedirect } from '@tanstack/router-core'
 import { isServer } from '@tanstack/router-core/isServer'
 import { TSS_SERVER_FUNCTION_FACTORY } from './constants'
 import { getStartOptions } from './getStartOptions'
@@ -12,6 +12,7 @@ import type {
   TSS_SERVER_FUNCTION,
 } from './constants'
 import type {
+  AnyRedirect,
   AnyValidator,
   Constrain,
   Expand,
@@ -28,6 +29,7 @@ import type {
   AssignAllServerFnContext,
   IntersectAllValidatorInputs,
   IntersectAllValidatorOutputs,
+  ServerReply,
 } from './createMiddleware'
 
 export type ServerFnStrict = boolean | { input?: boolean; output?: boolean }
@@ -162,7 +164,7 @@ export const createServerFn: CreateServerFn<Register> = (options, __opts) => {
           // Only a failed call has an `error` key. Its value is whatever was
           // thrown, so a thrown undefined or 0 still rejects the call.
           if ('error' in result) {
-            throw parseRedirect(result.error) ?? result.error
+            throw result.error
           }
           return result.result
         },
@@ -207,6 +209,10 @@ export const createServerFn: CreateServerFn<Register> = (options, __opts) => {
                   // failed call sends only its thrown value, under an `error` key.
                   if ('error' in result) {
                     return { error: result.error }
+                  }
+                  // A returned redirect fails the call like a thrown one.
+                  if (isRedirect(result.result)) {
+                    return { error: result.result }
                   }
                   return result.sendContext === undefined
                     ? { result: result.result }
@@ -316,12 +322,11 @@ export async function executeMiddleware(
             callNextMiddleware(ctx, nextCtx),
         })
 
+        // A returned redirect fails the call; a Response is its result.
+        if (isRedirect(result)) {
+          throw result
+        }
         if (result instanceof Response) {
-          // A returned redirect fails the call; any other Response is its
-          // result.
-          if (isRedirect(result)) {
-            throw result
-          }
           result = { ...ctx, result }
         } else if (!(result as any)) {
           throw new Error(
@@ -367,6 +372,7 @@ export type CompiledFetcherFnOptions = {
   context?: any
 }
 
+/** A call never resolves with a redirect: it fails when the handler returns one. */
 export type Fetcher<TMiddlewares, TInputValidator, TResponse> =
   undefined extends IntersectAllValidatorInputs<TMiddlewares, TInputValidator>
     ? OptionalFetcher<TMiddlewares, TInputValidator, TResponse>
@@ -391,7 +397,7 @@ export interface OptionalFetcher<
 > extends FetcherBase {
   (
     options?: OptionalFetcherDataOptions<TMiddlewares, TInputValidator>,
-  ): Promise<Awaited<TResponse>>
+  ): Promise<Exclude<Awaited<TResponse>, AnyRedirect>>
 }
 
 export interface RequiredFetcher<
@@ -401,7 +407,7 @@ export interface RequiredFetcher<
 > extends FetcherBase {
   (
     opts: RequiredFetcherDataOptions<TMiddlewares, TInputValidator>,
-  ): Promise<Awaited<TResponse>>
+  ): Promise<Exclude<Awaited<TResponse>, AnyRedirect>>
 }
 
 // Ideally, this type should just be `export type CustomFetch = typeof globalThis.fetch`, but that conflicts with the type overrides the `bun-types` package - a dependency of unplugin.
@@ -447,7 +453,7 @@ export type ServerFnReturnType<
     ? TResponse
     : TResponse extends PromiseLike<infer U>
       ? Promise<ServerFnReturnType<TRegister, U, TStrict>>
-      : TResponse extends Response
+      : TResponse extends ServerReply
         ? TResponse
         : ValidateSerializableInput<TRegister, TResponse>
 
