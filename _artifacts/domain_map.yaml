@@ -768,22 +768,20 @@ skills:
       - errorComponent
       - onError / onCatch
       - CatchBoundary component
-      - NotFoundRoute (deprecated)
     tasks:
       - 'Add a 404 page for unmatched routes'
       - 'Throw not-found for missing resources in loaders'
       - 'Configure error boundaries per route'
       - 'Target specific routes with notFound()'
     failure_modes:
-      - mistake: 'Using deprecated NotFoundRoute'
+      - mistake: 'Using NotFoundRoute from version 1'
         mechanism: >-
-          NotFoundRoute is deprecated. When present, notFound() and
-          notFoundComponent will NOT work. Must remove NotFoundRoute
-          and use notFoundComponent instead.
+          Version 2 removed NotFoundRoute and the notFoundRoute router
+          option. Must use notFoundComponent instead.
         source: 'docs/router/guide/not-found-errors.md'
         priority: HIGH
         status: 'fixed-but-legacy-risk'
-        version_context: 'NotFoundRoute deprecated, will be removed in next major'
+        version_context: 'NotFoundRoute was removed in v2'
 
       - mistake: 'Expecting useLoaderData to work in notFoundComponent'
         mechanism: >-

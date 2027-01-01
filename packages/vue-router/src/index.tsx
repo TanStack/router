@@ -252,7 +252,6 @@ export {
   createRootRoute,
   createRootRouteWithContext,
   createRouteMask,
-  NotFoundRoute,
 } from './route'
 export type {
   AnyRootRoute,

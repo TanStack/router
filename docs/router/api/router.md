@@ -85,5 +85,4 @@ title: Router API
   - [`Router Class`](./router/RouterClass.md)
   - [`RouteApi Class`](./router/RouteApiClass.md)
   - [`RootRoute Class`](./router/RootRouteClass.md)
-  - [`NotFoundRoute Class`](./router/NotFoundRouteClass.md)
   - [`rootRouteWithContext Function`](./router/rootRouteWithContextFunction.md)

@@ -393,14 +393,6 @@ export interface RouterOptions<
   unmaskOnReload?: boolean
 
   /**
-   * Use `notFoundComponent` instead.
-   *
-   * @deprecated
-   * See https://tanstack.com/router/v1/docs/guide/not-found-errors#migrating-from-notfoundroute for more info.
-   * @link [API Docs](https://tanstack.com/router/latest/docs/framework/react/api/router/RouterOptionsType#notfoundroute-property)
-   */
-  notFoundRoute?: AnyRoute
-  /**
    * Configures how trailing slashes are treated.
    *
    * - `'always'` will add a trailing slash if not present
@@ -806,8 +798,6 @@ export type GetMatchRoutesFn = (pathname: string) => [
   foundRoute: AnyRoute | undefined,
   /** Truthy when no route matched, or only the start of the path did. */
   isMissing: unknown,
-  /** `matchedRoutes`, followed by the legacy `notFoundRoute` when missing. */
-  routes: ReadonlyArray<AnyRoute>,
 ]
 
 /** What `buildLocation` reads of a location that it builds from. */
@@ -1240,14 +1230,6 @@ export class RouterCore<
     TRouterHistory,
     TDehydrated
   > = (newOptions) => {
-    if (process.env.NODE_ENV !== 'production') {
-      if (newOptions.notFoundRoute) {
-        console.warn(
-          'The notFoundRoute API is deprecated and will be removed in the next major version. See https://tanstack.com/router/v1/docs/framework/react/guide/not-found-errors#migrating-from-notfoundroute for more info.',
-        )
-      }
-    }
-
     const prevOptions = this.options
 
     // The constructor already made a fresh options object with defaults.
@@ -1374,13 +1356,6 @@ export class RouterCore<
     // `update` replaces them itself, hot reloading only comes here.
     if (process.env.NODE_ENV !== 'production') {
       this.options = { ...this.options }
-    }
-
-    const notFoundRoute = this.options.notFoundRoute
-
-    if (notFoundRoute) {
-      notFoundRoute.init()
-      this.routesById[notFoundRoute.id] = notFoundRoute
     }
   }
 
@@ -1600,7 +1575,7 @@ export class RouterCore<
           ? // Route templates must match routesByPath exactly. A miss here is a
             // typed destination mismatch, not a concrete URL to route-match.
             []
-          : matchPathname(this, nextTo)[4 /* routes */]
+          : matchPathname(this, nextTo)[0 /* routes */]
 
       let nextPathname = nextTo
       // A path without params never reads them.
@@ -2140,7 +2115,7 @@ export function matchLocation(
   controller?: AbortController,
   throwOnError?: boolean,
 ): [matches: Array<AnyRouteMatch>, base: LocationBase] {
-  const [branch, rawParams, , isMissing, routes] = matchPathname(
+  const [routes, rawParams, , isMissing] = matchPathname(
     router,
     location.pathname,
   )
@@ -2157,8 +2132,7 @@ export function matchLocation(
     const route = routes[index]!
     const options = route.options
     // The matches on screen keep the identity of equal values.
-    const candidate =
-      committed[index < branch.length ? index : committed.length - 1]
+    const candidate = committed[index]
     const previousMatch =
       candidate?.routeId === route.id ? candidate : undefined
 
@@ -2290,11 +2264,11 @@ export function matchLocation(
   for (const match of matches) {
     match.params = params
   }
-  if (isMissing && routes === branch) {
+  if (isMissing) {
     // The deepest route that can have children has none for this URL.
     missing._outlet = 'notFound'
   }
-  const deepest = matches[branch.length - 1]!
+  const deepest = last(matches)!
   return [matches, [deepest.fullPath, deepest.search, params]]
 }
 
@@ -2433,17 +2407,14 @@ function matchPathname(
   const match = findRouteMatch(path, router.processedTree, true)
   const foundRoute = match?.route
   const route = foundRoute ?? router.routeTree
-  const branch = route._branch
   const params = match?.rawParams
   const isMissing = params ? route.path !== '/' && params['**'] : path
-  const { notFoundRoute } = router.options
   return [
-    branch,
+    route._branch,
     // Nothing in the router copies this one, so it only has to be cheap to create.
     copy || !params ? Object.assign(Object.create(null), params) : params,
     foundRoute,
     isMissing,
-    isMissing && notFoundRoute ? [...branch, notFoundRoute] : branch,
   ]
 }
 

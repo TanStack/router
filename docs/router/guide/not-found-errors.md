@@ -2,7 +2,7 @@
 title: Not Found Errors
 ---
 
-> ⚠️ This page covers the newer `notFound` function and `notFoundComponent` API for handling not found errors. The `NotFoundRoute` route is deprecated and will be removed in a future release. See [Migrating from `NotFoundRoute`](#migrating-from-notfoundroute) for more information.
+> Version 2 no longer has the `NotFoundRoute` class and the `notFoundRoute` router option. See [Migrating from `NotFoundRoute`](#migrating-from-notfoundroute).
 
 ## Overview
 
@@ -266,9 +266,7 @@ See [SSR guide](./ssr.md) for more information.
 
 ## Migrating from `NotFoundRoute`
 
-The `NotFoundRoute` API is deprecated in favor of `notFoundComponent`. The `NotFoundRoute` API will be removed in a future release.
-
-**The `notFound` function and `notFoundComponent` will not work when using `NotFoundRoute`.**
+In version 2, `notFoundComponent` replaces the `NotFoundRoute` class and the `notFoundRoute` router option. You can migrate while you are still on version 1.
 
 The main differences are:
 

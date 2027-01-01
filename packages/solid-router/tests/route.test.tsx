@@ -2,7 +2,6 @@ import { cleanup, render, screen } from '@solidjs/testing-library'
 import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest'
 
 import {
-  NotFoundRoute,
   RootRoute,
   Route,
   RouteApi,
@@ -95,19 +94,12 @@ it('binds subclassed constructors mixed with factory routes', async () => {
     path: '/',
     component: Index,
   })
-  const notFoundRoute = new NotFoundRoute({ getParentRoute: () => root })
   const child = createRoute({ getParentRoute: () => root, path: 'posts' })
   const legacyApi = new LegacyApi({ id: '/' })
   expect(root).toBeInstanceOf(LegacyRoot)
   expect(root).toBeInstanceOf(RootRoute)
   expect(legacy).toBeInstanceOf(LegacyRoute)
   expect(legacy).toBeInstanceOf(Route)
-  expect(notFoundRoute).toBeInstanceOf(NotFoundRoute)
-  expect(notFoundRoute).toBeInstanceOf(Route)
-  expect(notFoundRoute.useMatch).toBeTypeOf('function')
-  expect(notFoundRoute.useMatch).toBe(notFoundRoute.useMatch)
-  expect(notFoundRoute.Link).toBeDefined()
-  expect(notFoundRoute.Link).toBe(notFoundRoute.Link)
   expect(legacyApi).toBeInstanceOf(LegacyApi)
   expect(legacyApi).toBeInstanceOf(RouteApi)
   const { useMatch: useRootMatch } = root

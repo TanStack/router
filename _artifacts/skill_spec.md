@@ -110,7 +110,7 @@ TanStack Router is a type-safe router for React and Solid applications with buil
 
 | #   | Mistake                                              | Priority | Source                      | Cross-skill? |
 | --- | ---------------------------------------------------- | -------- | --------------------------- | ------------ |
-| 1   | Using deprecated NotFoundRoute                       | HIGH     | docs/guide/not-found-errors | —            |
+| 1   | Using NotFoundRoute from version 1                   | HIGH     | docs/guide/not-found-errors | —            |
 | 2   | Expecting useLoaderData to work in notFoundComponent | MEDIUM   | docs/guide/not-found-errors | —            |
 | 3   | Leaf route cannot handle not-found errors            | MEDIUM   | docs/guide/not-found-errors | —            |
 

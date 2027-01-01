@@ -3,8 +3,8 @@ name: not-found-and-errors
 description: >-
   notFound() function, notFoundComponent, defaultNotFoundComponent,
   notFoundMode (fuzzy/root), errorComponent, CatchBoundary,
-  CatchNotFound, isNotFound, NotFoundRoute (deprecated), route
-  masking (mask option, createRouteMask, unmaskOnReload).
+  CatchNotFound, isNotFound, route masking (mask option,
+  createRouteMask, unmaskOnReload).
 metadata:
   type: sub-skill
   library: tanstack-router
@@ -20,7 +20,7 @@ sources:
 
 TanStack Router handles two categories of "not found": unmatched URL paths (automatic) and missing resources like a post that doesn't exist (manual via `notFound()`). Error boundaries are configured per-route via `errorComponent`.
 
-> **CRITICAL**: Do NOT use the deprecated `NotFoundRoute`. When present, `notFound()` and `notFoundComponent` will NOT work. Remove it and use `notFoundComponent` instead.
+> **CRITICAL**: `NotFoundRoute` and the `notFoundRoute` router option do not exist anymore. Use `notFoundComponent` instead.
 > **CRITICAL**: `useLoaderData` may be undefined inside `notFoundComponent`. Use `useParams`, `useSearch`, or `useRouteContext` instead.
 
 ## Not Found Handling
@@ -373,10 +373,10 @@ const router = createRouter({
 
 ## Common Mistakes
 
-### 1. HIGH: Using deprecated `NotFoundRoute`
+### 1. HIGH: Using `NotFoundRoute` from version 1
 
 ```tsx
-// WRONG — NotFoundRoute blocks notFound() and notFoundComponent from working
+// WRONG — removed in version 2
 import { NotFoundRoute } from '@tanstack/react-router'
 const notFoundRoute = new NotFoundRoute({ component: () => <p>404</p> })
 const router = createRouter({ routeTree, notFoundRoute })

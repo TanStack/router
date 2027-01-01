@@ -167,8 +167,8 @@ skills:
     description: >-
       notFound() function, notFoundComponent, defaultNotFoundComponent,
       notFoundMode (fuzzy/root), errorComponent, onError/onCatch,
-      CatchBoundary, NotFoundRoute (deprecated), route masking (mask
-      option, createRouteMask, unmaskOnReload).
+      CatchBoundary, route masking (mask option, createRouteMask,
+      unmaskOnReload).
     requires:
       - 'router-core'
     sources:
