@@ -61,8 +61,6 @@ test('a post-hydration root reload keeps its fallback through pendingMinMs', asy
       ],
     },
     h: vi.fn(),
-    e: vi.fn(),
-    c: vi.fn(),
     p: vi.fn(),
     buffer: [],
     initialized: false,

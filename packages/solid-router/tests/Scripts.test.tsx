@@ -615,8 +615,6 @@ describe('ssr HeadContent', () => {
         })),
       },
       h: vi.fn(),
-      e: vi.fn(),
-      c: vi.fn(),
       p: vi.fn(),
       buffer: [],
     }

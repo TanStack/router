@@ -1368,6 +1368,33 @@ describe('renderRouterToStream - renderer selection and pipeable errors', () => 
     }
   })
 
+  test('a shell error does not count as a finished render', async () => {
+    const shellError = new Error('shell-error')
+    reactDomServerMocks.renderToPipeableStream.mockImplementationOnce(
+      (_children, options) => {
+        // React 18 to 19.1 call both.
+        queueMicrotask(() => {
+          options.onShellError(shellError)
+          options.onAllReady()
+        })
+        return { abort: vi.fn(), pipe: vi.fn() }
+      },
+    )
+
+    const router = await buildRouter()
+    const onRenderFinished = vi.fn()
+    router.serverSsr!.onRenderFinished(onRenderFinished)
+    await expect(
+      renderRouterToStream({
+        request: new Request('http://localhost/'),
+        router,
+        responseHeaders: new Headers(),
+        children: null,
+      }),
+    ).rejects.toBe(shellError)
+    expect(onRenderFinished).not.toHaveBeenCalled()
+  })
+
   test('transform abort wins after shell readiness resolves before continuation', async () => {
     const reason = new Error('transform-aborted-after-ready')
     const abort = vi.fn()
@@ -1596,6 +1623,8 @@ describe('renderRouterToStream - renderer selection and pipeable errors', () => 
     const router = await buildRouter()
     const cleanup = vi.spyOn(router.serverSsr!, 'cleanup')
     const originalServerSsr = router.serverSsr!
+    const onRenderFinished = vi.fn()
+    originalServerSsr.onRenderFinished(onRenderFinished)
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.useFakeTimers()
     try {
@@ -1620,6 +1649,7 @@ describe('renderRouterToStream - renderer selection and pipeable errors', () => 
       expect(abort.mock.calls[0]![0]).toMatchObject({
         message: 'Stream lifetime exceeded',
       })
+      expect(onRenderFinished).not.toHaveBeenCalled()
       expect(pipe).not.toHaveBeenCalled()
       expect(cleanup).toHaveBeenCalled()
       expect(router.serverSsr).toBeUndefined()

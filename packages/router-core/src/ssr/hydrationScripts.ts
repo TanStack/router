@@ -560,7 +560,7 @@ class HydrationScriptsOwner implements HydrationScriptOutput {
   }
 
   finish() {
-    if (!this.pushSource(GLOBAL_TSR + '.e()')) {
+    if (!this.producerCanWrite()) {
       return
     }
     this.producerDone = true

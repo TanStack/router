@@ -25,6 +25,7 @@ import {
   transformHtmlStringWithRouter,
   transformPipeableStreamWithRouter,
   transformReadableStreamWithRouter,
+  transformRenderedHtmlWithRouter,
 } from '../src/ssr/transformStreamWithRouter'
 import {
   DOCUMENT_CLOSE_BYTES,
@@ -477,7 +478,7 @@ describe('transformReadableStreamWithRouter — real SSR scripts', () => {
     expect(router.serverSsr).toBeUndefined()
   })
 
-  test('flushes stream-end scripts before body close when serialization finishes before transform starts', async () => {
+  test('flushes late scripts before body close when serialization finishes before transform starts', async () => {
     const streamed = createDeferred<string>()
     const router = createRealSsrRouter({ streamed: streamed.promise })
     attachRouterServerSsrUtils({ router, manifest: undefined })
@@ -492,9 +493,8 @@ describe('transformReadableStreamWithRouter — real SSR scripts', () => {
     expect(barrierScript!.attrs).not.toHaveProperty('id')
     const initialHtml = renderInitialScripts(initialScripts!)
     expect(initialHtml).toContain(`${GLOBAL_TSR}.router=`)
-    expect(initialHtml).not.toContain(`${GLOBAL_TSR}.e()`)
 
-    streamed.resolve('done')
+    streamed.resolve('late-value')
     await flush(20)
 
     const upstream = makeManualUpstream()
@@ -508,46 +508,8 @@ describe('transformReadableStreamWithRouter — real SSR scripts', () => {
     const html = await readAll(output as any)
 
     expect(html).toContain(`${GLOBAL_TSR}.router=`)
-    expect(html).toContain(`${GLOBAL_TSR}.e()`)
-    expect(html.indexOf(`${GLOBAL_TSR}.e()`)).toBeLessThan(
-      html.indexOf('</body>'),
-    )
-  })
-
-  test('fuses the final resolver and stream-end scripts', async () => {
-    const streamed = createControlledStream<string>()
-    const router = createRealSsrRouter({ streamed: streamed.stream })
-    attachRouterServerSsrUtils({ router, manifest: undefined })
-
-    await router.load()
-    await router.serverSsr!.dehydrate()
-
-    const initialScripts = router.serverSsr!.takeInitialHydrationScriptTags()
-    expect(initialScripts).toBeDefined()
-
-    const upstream = makeManualUpstream()
-    const output = transformReadableStreamWithRouter(
-      router as any,
-      upstream.stream as any,
-    )
-    upstream.push(
-      `<html><body><main>app</main>${renderInitialScripts(
-        initialScripts!,
-      )}</body></html>`,
-    )
-
-    streamed.controller.close()
-    await flush(20)
-    upstream.close()
-
-    const html = await readAll(output as any)
-    const resolverIndex = html.indexOf('.return(void 0)')
-    const endIndex = html.indexOf(`${GLOBAL_TSR}.e()`)
-
-    expect(resolverIndex).toBeGreaterThan(-1)
-    expect(endIndex).toBeGreaterThan(resolverIndex)
-    expect(html.slice(resolverIndex, endIndex)).not.toContain('</script>')
-    expect(endIndex).toBeLessThan(html.indexOf('</body>'))
+    expect(html).toContain('late-value')
+    expect(html.indexOf('late-value')).toBeLessThan(html.indexOf('</body>'))
   })
 
   test.each([
@@ -606,7 +568,7 @@ describe('transformReadableStreamWithRouter — real SSR scripts', () => {
     await router.load()
     await router.serverSsr!.dehydrate()
 
-    streamed.resolve('done')
+    streamed.resolve('late-value')
     await flush(20)
 
     const upstream = makeManualUpstream()
@@ -624,7 +586,7 @@ describe('transformReadableStreamWithRouter — real SSR scripts', () => {
     )
     const tail = html.slice(documentEnd)
     expect(tail).toContain(`${GLOBAL_TSR}.router=`)
-    expect(tail).toContain(`${GLOBAL_TSR}.e()`)
+    expect(tail).toContain('late-value')
     expect(tail).toMatch(/<\/script>$/)
     expect(router.serverSsr).toBeUndefined()
   })
@@ -921,6 +883,24 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
     expect(setRenderFinished).toHaveBeenCalledOnce()
     expect(claimCalls.count).toBe(0)
     expect(cleanupCalls.count).toBe(1)
+  })
+
+  test('a rendered string stays a string when only the end of the render was open', async () => {
+    const router = createRealSsrRouter({ eager: 'loader-data' })
+    const ssr = attachRouterServerSsrUtils({ router, manifest: undefined })
+    await router.load()
+    const onRenderFinished = vi.fn()
+    ssr.onRenderFinished(onRenderFinished)
+    await ssr.dehydrate()
+    const html = `<html><body>${renderInitialScripts(
+      ssr.takeInitialHydrationScriptTags()!,
+    )}</body></html>`
+
+    expect(transformRenderedHtmlWithRouter(router, html)).toBe(
+      '<!DOCTYPE html>' + html,
+    )
+    expect(onRenderFinished).toHaveBeenCalledOnce()
+    expect(router.serverSsr).toBeUndefined()
   })
 
   test('string rendering drains merged output without Response byte buffering', async () => {
@@ -2286,7 +2266,7 @@ describe('transformReadableStreamWithRouter — cleanup side-effects', () => {
       upstream.close()
       reader.releaseLock()
       const tail = await readAll(output)
-      expect(tail).toContain(`${GLOBAL_TSR}.e()`)
+      expect(tail).toContain('resolved')
       expect(tail.endsWith(DOCUMENT_CLOSE)).toBe(true)
     },
   )
@@ -3613,7 +3593,7 @@ describe('transformReadableStreamWithRouter — hydration output ordering', () =
     const encoder = new TextEncoder()
 
     // 1. Real HydrationScripts owner: `</script>` followed by carry-only `</body`
-    // keeps insertionBoundary true, drains the final `$_TSR.e()` script into
+    // keeps insertionBoundary true, drains the final script into
     // state=Done while `closeCarry = '</body'`, then enters PassThrough cleanly.
     {
       const hydrationScripts = createHydrationScripts(undefined, ['boot()'])
@@ -3652,9 +3632,10 @@ describe('transformReadableStreamWithRouter — hydration output ordering', () =
       const pendingRead = reader.read()
       await flush()
 
+      hydrationScripts.pushSource('late()')
       hydrationScripts.finish()
       expect(decoder.decode((await pendingRead).value!)).toBe(
-        '<script>$_TSR.e();document.currentScript.remove()</script>',
+        renderScriptBatch(['late()']),
       )
 
       // Hydration is now Done while `closeCarry = '</body'`. PassThrough must
@@ -3909,6 +3890,7 @@ describe('transformReadableStreamWithRouter — hydration output ordering', () =
       serverSsr: {
         hydrationScripts,
         setRenderFinished: () => {
+          hydrationScripts.pushSource('late()')
           hydrationScripts.finish()
         },
         onCleanup: () => () => {},
@@ -3935,8 +3917,8 @@ describe('transformReadableStreamWithRouter — hydration output ordering', () =
     )
 
     // Carry-only chunk right after `</script>` leaves insertionBoundary true,
-    // then upstream closes and setRenderFinished() queues `$_TSR.e()`.
-    // `</bod` must flush BEFORE `$_TSR.e()`.
+    // then upstream closes and setRenderFinished() queues `late()`.
+    // `</bod` must flush BEFORE `late()`.
     upstream.controller.enqueue(encoder.encode('</bod'))
     upstream.controller.close()
 
@@ -3948,10 +3930,7 @@ describe('transformReadableStreamWithRouter — hydration output ordering', () =
       }
       rest.push(decoder.decode(value))
     }
-    expect(rest).toEqual([
-      '</bod',
-      '<script>$_TSR.e();document.currentScript.remove()</script>',
-    ])
+    expect(rest).toEqual(['</bod', renderScriptBatch(['late()'])])
     expect(cleanup).toHaveBeenCalledTimes(1)
   })
 
@@ -4247,10 +4226,7 @@ describe('transformReadableStreamWithRouter — hydration output ordering', () =
       }
 
       expect(setTimeoutSpy).not.toHaveBeenCalled()
-      expect(rest).toEqual([
-        '<script>$_TSR.e();document.currentScript.remove()</script>',
-        DOCUMENT_CLOSE,
-      ])
+      expect(rest).toEqual([DOCUMENT_CLOSE])
       expect(cleanup).toHaveBeenCalledTimes(1)
     } finally {
       setTimeoutSpy.mockRestore()

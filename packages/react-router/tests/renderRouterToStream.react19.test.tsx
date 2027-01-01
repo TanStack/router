@@ -46,6 +46,8 @@ async function loadRenderRouterToStream(path: 'readable' | 'pipeable') {
   return { renderRouterToStream, renderToPipeableStream }
 }
 
+const browserUserAgent =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const activeRouters: Array<AnyRouter> = []
 
 afterEach(() => {
@@ -129,11 +131,7 @@ describe.each(['readable', 'pipeable'] as const)(
   (path) => {
     test.each([
       { userAgent: 'Googlebot', render: true },
-      {
-        userAgent:
-          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        render: false,
-      },
+      { userAgent: browserUserAgent, render: false },
     ])(
       'render: $render overrides bot detection',
       async ({ userAgent, render }) => {
@@ -196,15 +194,15 @@ describe.each(['readable', 'pipeable'] as const)(
             html.includes('resolved-content'),
           )
           // Keep hydration pending until React has emitted its document close.
-          router.serverSsr!.onRenderFinished(() =>
-            routerData.resolve('late-router-value'),
-          )
-          await readUntil(reader, decoder, state, (html) =>
+          const end = readUntil(reader, decoder, state, (html) =>
             html.includes('</body></html>'),
           )
+          await setImmediate()
+          expect(state.html).not.toContain('</body></html>')
+          routerData.resolve('late-router-value')
+          await end
           expect((await readWithTimeout(reader)).done).toBe(true)
           expect(state.html).toContain('late-router-value')
-          expect(state.html).toContain('$_TSR.e()')
           expect(state.html.endsWith('</body></html>')).toBe(true)
           if (!render) {
             expect(state.html).not.toContain('loading-content')
@@ -219,6 +217,68 @@ describe.each(['readable', 'pipeable'] as const)(
           content.resolve()
           routerData.resolve('late-router-value')
         }
+      },
+    )
+
+    test.each([
+      { mode: 'progressive', userAgent: browserUserAgent },
+      { mode: 'held', userAgent: 'Googlebot' },
+    ])(
+      'reports the end of a $mode render as soon as nothing is suspended',
+      async ({ userAgent }) => {
+        const { renderRouterToStream } = await loadRenderRouterToStream(path)
+        const router = buildRouter({
+          routerData: Promise.resolve('router-value'),
+        })
+        const request = new Request('http://localhost/', {
+          headers: { 'User-Agent': userAgent },
+        })
+        const ssr = attachRouterServerSsrUtils({
+          router,
+          manifest: undefined,
+          request,
+        })
+        await router.load()
+        const onRenderFinished = vi.fn()
+        ssr.onRenderFinished(onRenderFinished)
+        await ssr.dehydrate()
+        const content = createSuspendingComponent('result', 'resolved-content')
+        const suspended = createControlledPromise<void>()
+        function Fallback() {
+          suspended.resolve()
+          return <p>loading-content</p>
+        }
+        const pending = renderRouterToStream({
+          request,
+          router,
+          responseHeaders: new Headers(),
+          children: (
+            <html>
+              <body>
+                <RouterContextProvider router={router}>
+                  <Suspense fallback={<Fallback />}>
+                    <content.Component />
+                  </Suspense>
+                  <Scripts />
+                </RouterContextProvider>
+              </body>
+            </html>
+          ),
+        })
+
+        await suspended
+        await setImmediate()
+        expect(onRenderFinished).not.toHaveBeenCalled()
+
+        // Nobody reads the body, so the end of the output cannot be the signal.
+        content.resolve()
+        await vi.waitFor(() => expect(onRenderFinished).toHaveBeenCalledOnce())
+
+        const html = await (await pending).response.text()
+        expect(html).toContain('router-value')
+        expect(html).toContain('resolved-content')
+        expect(html.endsWith('</body></html>')).toBe(true)
+        expect(onRenderFinished).toHaveBeenCalledOnce()
       },
     )
 

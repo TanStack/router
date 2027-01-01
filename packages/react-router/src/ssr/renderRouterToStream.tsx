@@ -38,7 +38,8 @@ export const renderRouterToStream = async ({
     router.serverSsr?.cleanup()
     throw signal.reason
   }
-  if (!router.serverSsr) {
+  const { serverSsr } = router
+  if (!serverSsr) {
     throw new Error('Invariant failed: router.serverSsr is required')
   }
   let rendererTeardown = false
@@ -63,6 +64,9 @@ export const renderRouterToStream = async ({
         progressiveChunkSize: Number.POSITIVE_INFINITY,
         onError: onError('renderToReadableStream'),
       })
+      // `allReady` means that nothing is suspended anymore. The end of the
+      // output comes later and depends on the client.
+      void stream.allReady.then(serverSsr.setRenderFinished, noop)
 
       const rendererAbort = progressive ? undefined : new AbortController()
       const ready =
@@ -125,9 +129,14 @@ export const renderRouterToStream = async ({
         pipeable = ReactDOMServer.renderToPipeableStream(children, {
           nonce: router.options.ssr?.nonce,
           progressiveChunkSize: Number.POSITIVE_INFINITY,
-          ...(progressive
-            ? { onShellReady: resolveReady }
-            : { onAllReady: resolveReady }),
+          ...(progressive && { onShellReady: resolveReady }),
+          onAllReady() {
+            resolveReady()
+            // React also calls this after an abort or a shell error.
+            if (!rendererAbort.signal.aborted) {
+              serverSsr.setRenderFinished()
+            }
+          },
           onError: onError('renderToPipeableStream'),
           onShellError: (error) => rendererAbort.abort(error),
         })

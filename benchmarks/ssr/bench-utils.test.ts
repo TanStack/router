@@ -243,8 +243,6 @@ describe('assertQueryStreamingSanity', () => {
     externalHydrationSections?: Array<number>
     coalesceStreamed?: boolean
     includeBoundary?: boolean
-    includeStreamEnd?: boolean
-    streamEndBeforePayloads?: boolean
   }): StartRequestHandler {
     const renderSections = options?.renderSections ?? true
     const initialQueryKeys = options?.initialQueryKeys ?? [0]
@@ -253,7 +251,6 @@ describe('assertQueryStreamingSanity', () => {
     const streamedSections = options?.streamedSections ?? [0, 1, 2]
     const externalHydrationSections = options?.externalHydrationSections ?? []
     const includeBoundary = options?.includeBoundary ?? true
-    const includeStreamEnd = options?.includeStreamEnd ?? true
     const sections = renderSections
       ? sectionTurnDelays
           .map((_, sectionIndex) => {
@@ -298,14 +295,9 @@ describe('assertQueryStreamingSanity', () => {
           `$R["tsr"][${sectionIndex + 1}].r(${JSON.stringify(makeSectionPayload(id, sectionIndex, sectionItemCount))})`,
       ),
     ]
-    const orderedRouterRecords = options?.streamEndBeforePayloads
-      ? [...(includeStreamEnd ? ['$_TSR.e()'] : []), ...streamedRecords]
-      : [...streamedRecords, ...(includeStreamEnd ? ['$_TSR.e()'] : [])]
     const routerScripts = options?.coalesceStreamed
-      ? `<script>${orderedRouterRecords.join(';')}</script>`
-      : orderedRouterRecords
-          .map((record) => `<script>${record}</script>`)
-          .join('')
+      ? `<script>${streamedRecords.join(';')}</script>`
+      : streamedRecords.map((record) => `<script>${record}</script>`).join('')
     const externalScripts = externalHydrationSections
       .map(
         (sectionIndex) =>
@@ -345,20 +337,12 @@ describe('assertQueryStreamingSanity', () => {
     ).rejects.toThrow()
   })
 
-  it('rejects missing streamed router payloads, premature completion, and non-router scripts', async () => {
+  it('rejects missing streamed router payloads and non-router scripts', async () => {
     await expect(
       assertQueryStreamingSanity(makeHandler({ streamedSections: [1, 2] })),
     ).rejects.toThrow()
     await expect(
       assertQueryStreamingSanity(makeHandler({ streamedSections: [0, 1] })),
-    ).rejects.toThrow()
-    await expect(
-      assertQueryStreamingSanity(makeHandler({ includeStreamEnd: false })),
-    ).rejects.toThrow()
-    await expect(
-      assertQueryStreamingSanity(
-        makeHandler({ streamEndBeforePayloads: true }),
-      ),
     ).rejects.toThrow()
     await expect(
       assertQueryStreamingSanity(

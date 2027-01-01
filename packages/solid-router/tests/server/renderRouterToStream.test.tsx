@@ -81,7 +81,6 @@ test.each([
     expect(html.includes('solid-fallback')).toBe(render)
     expect(html).toContain('solid-resolved')
     expect(html).toContain('late-solid-router-value')
-    expect(html).toContain('$_TSR.e()')
     expect(html.endsWith('</body></html>')).toBe(true)
     expect(router.serverSsr).toBeUndefined()
   } finally {

@@ -1876,7 +1876,6 @@ type HydrationOwner = {
   }
   liftBarrier(): void
   pushSource(source: string): void
-  finish(): void
   cleanup(): void
 }
 
@@ -1912,13 +1911,11 @@ function getHydrationOwnerExpected(scenarioName: string) {
     bytes += Buffer.byteLength(value)
   }
   let partIndex = 0
-  while (partIndex <= records) {
+  while (partIndex < records) {
     const batchStart = partIndex
     let codeUnits = SCRIPT_OPEN.length + SCRIPT_CLOSE.length - 1
-    while (partIndex <= records) {
-      const partLength =
-        partIndex === records ? '$_TSR.e()'.length : recordBytes
-      const nextCodeUnits = codeUnits + 1 + partLength
+    while (partIndex < records) {
+      const nextCodeUnits = codeUnits + 1 + recordBytes
       if (partIndex > batchStart && nextCodeUnits > OUTPUT_BYTES) {
         break
       }
@@ -1933,12 +1930,8 @@ function getHydrationOwnerExpected(scenarioName: string) {
       if (index > batchStart) {
         addExpected(';')
       }
-      if (index === records) {
-        addExpected('$_TSR.e()')
-      } else {
-        updateSource(hash, recordBytes, index)
-        bytes += recordBytes
-      }
+      updateSource(hash, recordBytes, index)
+      bytes += recordBytes
     }
     addExpected(SCRIPT_CLOSE)
   }
@@ -1977,7 +1970,6 @@ function measureHydrationOwner(
   for (let index = 0; index < expected.records; index++) {
     owner.pushSource(createSource(expected.recordBytes, index, 'flat'))
   }
-  owner.finish()
   sample()
   const hash = validateOutput ? createHash('sha256') : undefined
   let bytes = 0
@@ -2003,7 +1995,7 @@ function measureHydrationOwner(
   }
   const digest = hash?.digest('hex') ?? expected.digest
   if (
-    output.state !== HydrationOutputState.Done ||
+    output.state !== HydrationOutputState.Waiting ||
     bytes !== expected.bytes ||
     (validateOutput && digest !== expected.digest) ||
     maxOutputChunkBytes > OUTPUT_BYTES
@@ -2025,7 +2017,7 @@ function measureHydrationOwner(
     elapsedMs,
     throughputMiBPerSecond: bytes / MiB / (elapsedMs / 1000),
     memoryPeakBytes: measureMemory ? peak : undefined,
-    sourceRecordHighWater: expected.records + 1,
+    sourceRecordHighWater: expected.records,
   }
 }
 
@@ -2112,7 +2104,7 @@ export function runHydrationOwnerSoak(
       retainedHighWaterBytes: highWater,
       retainedAfterFinalGcBytes: finalRetained,
       retentionCheckpoints: checkpoints,
-      sourceRecordHighWater: expected.records + 1,
+      sourceRecordHighWater: expected.records,
     })}\n`,
   )
 }

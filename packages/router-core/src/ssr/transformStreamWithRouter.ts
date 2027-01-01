@@ -94,22 +94,16 @@ export function transformRenderedHtmlWithRouter(
   if (!serverSsr) {
     throw new Error('Invariant failed: router.serverSsr is required')
   }
-  const hydrationScripts = serverSsr.hydrationScripts
-  if (hydrationScripts.reserveFastPath()) {
-    try {
-      opts?.signal?.throwIfAborted()
-      serverSsr.setRenderFinished()
-      return '<!DOCTYPE html>' + html
-    } catch (error) {
-      try {
-        opts?.onAbort?.(error)
-      } catch {
-        // User cleanup must not block SSR cleanup.
-      }
-      throw error
-    } finally {
-      serverSsr.cleanup()
-    }
+  const signal = opts?.signal
+  if (signal?.aborted) {
+    cleanupFailedStreamCreation(serverSsr, opts?.onAbort, signal.reason)
+    throw signal.reason
+  }
+  // Often settles the last hydration data, so the string can stay a string.
+  serverSsr.setRenderFinished()
+  if (serverSsr.hydrationScripts.reserveFastPath()) {
+    serverSsr.cleanup()
+    return '<!DOCTYPE html>' + html
   }
 
   // The merge path chunks string records itself.

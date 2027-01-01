@@ -75,8 +75,6 @@ test('#8128: leaving a hydrated root not-found page preserves beforeLoad context
       matches: [dehydratedMatch],
     },
     h: vi.fn(),
-    e: vi.fn(),
-    c: vi.fn(),
     p: vi.fn(),
     buffer: [],
     initialized: false,
