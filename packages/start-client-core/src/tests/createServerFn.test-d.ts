@@ -669,6 +669,28 @@ test('createServerFn can validate FormData', () => {
   expectTypeOf(validator).parameter(0).parameter(0).toEqualTypeOf<FormData>()
 })
 
+test('createServerFn can validate a union of FormData and an object', () => {
+  const validator = createServerFn({ method: 'POST' }).validator<
+    (input: FormData | { title: string }) => { output: 'string' }
+  >
+
+  expectTypeOf(validator)
+    .parameter(0)
+    .parameter(0)
+    .toEqualTypeOf<FormData | { title: string }>()
+})
+
+test('createServerFn still rejects a non-serializable member next to FormData', () => {
+  const validator = createServerFn({ method: 'POST' }).validator<
+    (input: FormData | { fn: () => void }) => { output: 'string' }
+  >
+
+  expectTypeOf(validator)
+    .parameter(0)
+    .parameter(0)
+    .not.toEqualTypeOf<FormData | { fn: () => void }>()
+})
+
 test('createServerFn cannot validate FormData for GET', () => {
   const validator = createServerFn({ method: 'GET' }).validator<
     (input: FormData) => { output: 'string' }
