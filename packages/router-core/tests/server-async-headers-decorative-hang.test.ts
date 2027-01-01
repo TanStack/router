@@ -7,7 +7,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-test('a rejected projection hook is logged without failing the response', async () => {
+test('a rejected scripts hook is logged and the response still gets its headers', async () => {
   const projectionError = new Error('scripts failed')
   const log = vi.spyOn(console, 'error').mockImplementation(() => {})
   const headGate = createControlledPromise<{
@@ -34,12 +34,14 @@ test('a rejected projection hook is logged without failing the response', async 
     isServer: true,
   })
 
-  const response = await loadServerResponse(router, '/target')
+  const loading = loadServerResponse(router, '/target')
+  await vi.waitFor(() => expect(headers).toHaveBeenCalled())
+  headersGate.resolve({ 'x-response-header': 'sent' })
+  const response = await loading
 
   expect(headGate.status).toBe('pending')
-  expect(headersGate.status).toBe('pending')
   expect(response.status).toBe(200)
-  expect(response.headers.get('x-response-header')).toBeNull()
+  expect(response.headers.get('x-response-header')).toBe('sent')
   expect(head).toHaveBeenCalledTimes(1)
   expect(scripts).toHaveBeenCalledTimes(1)
   expect(headers).toHaveBeenCalledTimes(1)
@@ -47,6 +49,5 @@ test('a rejected projection hook is logged without failing the response', async 
   expect(log).toHaveBeenCalledWith(projectionError)
 
   headGate.resolve({ meta: [{ title: 'discarded' }] })
-  headersGate.resolve({ 'x-response-header': 'discarded' })
-  await Promise.all([headGate, headersGate])
+  await headGate
 })

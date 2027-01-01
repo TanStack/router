@@ -19,6 +19,7 @@ import type {
 } from './route'
 import type { AnyRedirect } from './redirect'
 import type { AnyRouter, SSROption } from './router'
+import type { Awaitable } from './utils'
 
 declare const serverLanePhase: unique symbol
 
@@ -646,6 +647,15 @@ async function loadNormalChunks(
   return undefined
 }
 
+/** A hook that throws rejects instead, so that the hooks after it still run. */
+function callHook<T>(hook: () => Awaitable<T>): Awaitable<T> {
+  try {
+    return hook()
+  } catch (cause) {
+    return Promise.reject(cause)
+  }
+}
+
 export function isProjectionBoundary(match: AnyRouteMatch) {
   return match.ssr === false || match.status !== 'success' || match._notFound
 }
@@ -831,16 +841,16 @@ async function executeServerLane(
         params: match.params,
         loaderData: match.loaderData,
       }
-      try {
-        let head = routeOptions.head?.(context)
-        // Observe already-started promises even if a hook aborted the request.
-        let scripts = signal?.aborted
-          ? undefined
-          : routeOptions.scripts?.(context)
-        let headers = signal?.aborted
-          ? undefined
-          : routeOptions.headers?.(context)
-        if (isPromise(head) || isPromise(scripts) || isPromise(headers)) {
+      let head = callHook(() => routeOptions.head?.(context))
+      // Observe already-started promises even if a hook aborted the request.
+      let scripts = signal?.aborted
+        ? undefined
+        : callHook(() => routeOptions.scripts?.(context))
+      let headers = signal?.aborted
+        ? undefined
+        : callHook(() => routeOptions.headers?.(context))
+      if (isPromise(head) || isPromise(scripts) || isPromise(headers)) {
+        try {
           ;[head, scripts, headers] = await Promise.all(
             headers !== undefined
               ? [head, scripts, headers]
@@ -848,18 +858,23 @@ async function executeServerLane(
                 ? [head, scripts]
                 : [head],
           )
+        } catch (cause) {
+          signal?.throwIfAborted()
+          // A page can go out without its assets, but not without its headers:
+          // one of them can be its Content-Security-Policy. So this fails the
+          // request if `headers` failed.
+          headers = await headers
+          head = scripts = undefined
+          console.error(cause)
         }
-        signal?.throwIfAborted()
-        match.meta = head?.meta
-        match.links = head?.links
-        match.headScripts = head?.scripts
-        match.styles = head?.styles
-        match.scripts = scripts
-        match.headers = headers
-      } catch (cause) {
-        signal?.throwIfAborted()
-        console.error(cause)
       }
+      signal?.throwIfAborted()
+      match.meta = head?.meta
+      match.links = head?.links
+      match.headScripts = head?.scripts
+      match.styles = head?.styles
+      match.scripts = scripts
+      match.headers = headers
     }
     if (isProjectionBoundary(match)) {
       break
