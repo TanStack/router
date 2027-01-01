@@ -51,6 +51,7 @@ export type UseParamsRoute<out TFrom> = <
   TStructuralSharing extends boolean = boolean,
   TThrow extends boolean = true,
 >(
+  this: { id: string },
   opts?: UseParamsBaseOptions<
     TRouter,
     TFrom,

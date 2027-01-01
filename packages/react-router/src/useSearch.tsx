@@ -51,6 +51,7 @@ export type UseSearchRoute<out TFrom> = <
   TStructuralSharing extends boolean = boolean,
   TThrow extends boolean = true,
 >(
+  this: { id: string },
   opts?: UseSearchBaseOptions<
     TRouter,
     TFrom,

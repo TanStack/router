@@ -35,6 +35,7 @@ export type UseSearchRoute<out TFrom> = <
   TSelected = unknown,
   TThrow extends boolean = true,
 >(
+  this: { id: string },
   opts?: UseSearchBaseOptions<
     TRouter,
     TFrom,

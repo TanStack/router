@@ -1115,8 +1115,8 @@ export type HydrationHandoff = () =>
  */
 export class RouterCore<
   in out TRouteTree extends AnyRoute,
-  in out TTrailingSlashOption extends TrailingSlashOption,
-  in out TDefaultStructuralSharingOption extends boolean,
+  in out TTrailingSlashOption extends TrailingSlashOption = 'never',
+  in out TDefaultStructuralSharingOption extends boolean = false,
   in out TRouterHistory extends RouterHistory = RouterHistory,
   in out TDehydrated extends Record<string, any> = Record<string, any>,
 > {
@@ -1498,9 +1498,8 @@ export class RouterCore<
     // location built without it depends only on `opts` and the route tree.
     let usedCurrent = false
 
-    const start = opts._fromId
-      ? this.routesById[opts._fromId]?.fullPath
-      : opts.from
+    const start =
+      (opts._fromId && this.routesById[opts._fromId]?.fullPath) ?? opts.from
 
     const build = (
       dest: BuildNextOptions & {

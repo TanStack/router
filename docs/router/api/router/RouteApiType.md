@@ -7,7 +7,7 @@ The `RouteApi` describes an instance that provides type-safe versions of common 
 
 ## `RouteApi` properties and methods
 
-The `RouteApi` has the following properties and methods:
+The `RouteApi` has the following properties and methods. Call the methods on the route API, as in `routeApi.useSearch()`. They don't know their route when they are taken off it, as in `const { useSearch } = routeApi`. To pass a hook on, wrap it: `() => routeApi.useSearch()`.
 
 ### `useMatch` method
 

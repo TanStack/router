@@ -16,7 +16,7 @@ import { createMemoryHistory } from '../../history/src'
 import { HeadContent } from '../../react-router/src/HeadContent'
 import { RouterContextProvider } from '../../react-router/src/RouterProvider'
 import { Scripts } from '../../react-router/src/Scripts'
-import { Router as ReactRouter } from '../../react-router/src/router'
+import { createRouter as createReactRouter } from '../../react-router/src/router'
 import { getHandleRouteUpdateCode } from '../src/core/hmr'
 import type { AnyRoute, GetStoreConfig } from '@tanstack/router-core'
 
@@ -100,7 +100,7 @@ function createReactClientTestRouter<TRouteTree>(
   routeTree: TRouteTree,
   initialEntry: string,
 ) {
-  return new ReactRouter({
+  return createReactRouter({
     routeTree: asAnyRoute(routeTree),
     history: createMemoryHistory({ initialEntries: [initialEntry] }),
     isServer: false,

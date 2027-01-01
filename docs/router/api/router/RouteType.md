@@ -23,14 +23,15 @@ An instance of the `Route` has the following properties and methods:
 
 ### `.lazy` method
 
-- Type: `(lazyImporter: () => Promise<Partial<UpdatableRouteOptions>>) => this`
+- Type: `(lazyImporter: () => Promise<LazyRoute>) => this`
+- The importer returns what [`createLazyRoute`](./createLazyRouteFunction.md) creates.
 - Updates the route instance with a new lazy importer which will be resolved lazily when loading the route. This can be useful for code splitting.
 
 ### `.redirect` method
 
 - Type: `(opts?: RedirectOptions) => Redirect`
 - A type-safe version of the [`redirect`](./redirectFunction.md) function that is pre-bound to the route's path.
-- The `from` parameter is automatically set to the route's `fullPath`, enabling type-safe relative redirects.
+- A relative `to` starts at the path of the route, enabling type-safe relative redirects.
 - See [`RouteApi.redirect`](./RouteApiType.md#redirect-method) for more details.
 
 #### Example
@@ -41,7 +42,7 @@ import { createFileRoute } from '@tanstack/react-router'
 export const Route = createFileRoute('/dashboard/settings')({
   beforeLoad: ({ context }) => {
     if (!context.user) {
-      // Type-safe redirect - 'from' is automatically '/dashboard/settings'
+      // Type-safe redirect that starts at '/dashboard/settings'
       throw Route.redirect({
         to: '../login', // Relative path to sibling route
       })

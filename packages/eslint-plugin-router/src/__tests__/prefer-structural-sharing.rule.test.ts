@@ -1408,10 +1408,10 @@ createTypeCheckedTester(registeredFalseDir).run(
         null,
       ),
       singleCallInvalid(
-        'destructured route-bound hook with options variable',
+        'route-bound hook with options variable',
         path.join(registeredFalseDir, 'test.ts'),
         'useSearch',
-        `import { getRouteApi } from '@tanstack/react-router'\nconst { useSearch: useRouteSearch } = getRouteApi('/posts')\nconst opts = { select: (s: { page: number }) => ({ page: s.page }) }\nuseRouteSearch(opts)`,
+        `import { getRouteApi } from '@tanstack/react-router'\nconst api = getRouteApi('/posts')\nconst opts = { select: (s: { page: number }) => ({ page: s.page }) }\napi.useSearch(opts)`,
         null,
       ),
       singleCallInvalid(

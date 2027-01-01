@@ -1,20 +1,11 @@
 import { createMemoryHistory } from '@tanstack/history'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
-import { BaseRootRoute, BaseRoute, BaseRouteApi } from '../src'
+import { BaseRootRoute, BaseRoute } from '../src'
 import { createTestRouter, loadServerResponse } from './routerTestUtils'
 import type { AnyRoute } from '../src'
 
-const sources = {
-  Route: (route: AnyRoute) => route,
-  getRouteApi: (route: AnyRoute) => new BaseRouteApi({ id: route.id }),
-}
-
 // The ID of a route below a pathless layout is not its path.
-describe.each([
-  ['Route', '_auth'],
-  ['getRouteApi', '_auth'],
-  ['getRouteApi', 'auth'],
-] as const)('%s.redirect below the pathless layout "%s"', (source, id) => {
+describe.each(['_auth', 'auth'])('below the pathless layout "%s"', (id) => {
   /** The layout `/app` redirects every page but `/app/new`. */
   function createRouter(options: {
     mask?: { to: string }
@@ -28,7 +19,7 @@ describe.each([
       path: 'app',
       beforeLoad: ({ location }) => {
         if (location.pathname !== '/app/new') {
-          throw sources[source](app).redirect({
+          throw app.redirect({
             to: './new',
             mask: options.mask,
           })
@@ -77,7 +68,7 @@ describe.each([
   })
 })
 
-test('the options of a getRouteApi.redirect keep their start when another route navigates', async () => {
+test('the options of a redirect keep their start when another route navigates', async () => {
   const root = new BaseRootRoute({})
   const post = new BaseRoute({ getParentRoute: () => root, path: 'post' })
   const settings = new BaseRoute({
@@ -94,13 +85,40 @@ test('the options of a getRouteApi.redirect keep their start when another route 
   })
   await router.load()
 
-  const { options } = sources
-    .getRouteApi(settings)
-    .redirect({ to: './profile' })
+  const { options } = settings.redirect({ to: './profile' })
   // This is how `useNavigate({ from: '/post' })` adds its default.
   await router.navigate({ ...options, from: options.from ?? '/post' })
 
   expect(router.state.location.pathname).toBe('/settings/profile')
+})
+
+// A unit test often renders a part of the app below routes of its own.
+test('a redirect starts at the path of its route in a router without that route', async () => {
+  const appRoot = new BaseRootRoute({})
+  const auth = new BaseRoute({ getParentRoute: () => appRoot, id: '_auth' })
+  const posts = new BaseRoute({ getParentRoute: () => auth, path: 'posts' })
+  createTestRouter({
+    routeTree: appRoot.addChildren([auth.addChildren([posts])]),
+    history: createMemoryHistory(),
+  })
+
+  const root = new BaseRootRoute({})
+  const post = new BaseRoute({
+    getParentRoute: () => root,
+    path: 'posts/$postId',
+    beforeLoad: ({ params }) => {
+      if (params.postId !== 'new') {
+        throw posts.redirect({ to: './new' })
+      }
+    },
+  })
+  const router = createTestRouter({
+    routeTree: root.addChildren([post]),
+    history: createMemoryHistory({ initialEntries: ['/posts/7'] }),
+  })
+  await router.load()
+
+  expect(router.state.location.pathname).toBe('/posts/new')
 })
 
 test('a guard can redirect relative to a route of another branch', async () => {

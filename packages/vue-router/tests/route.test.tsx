@@ -3,11 +3,10 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/vue'
 import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest'
 
 import {
-  RootRoute,
-  Route,
-  RouteApi,
   RouterProvider,
   createBrowserHistory,
+  createLazyFileRoute,
+  createLazyRoute,
   createMemoryHistory,
   createRootRoute,
   createRoute,
@@ -31,196 +30,147 @@ afterEach(() => {
   cleanup()
 })
 
-it('binds detached hooks and links before the route tree is initialized', async () => {
+const copyRoute = (route: AnyRoute): AnyRoute =>
+  Object.create(
+    Object.getPrototypeOf(route),
+    Object.getOwnPropertyDescriptors(route),
+  )
+
+test.each<[string, (route: AnyRoute) => any]>([
+  ['createRoute', (route) => route],
+  ['getRouteApi', (route) => getRouteApi(route.id)],
+  ['createLazyRoute', (route) => createLazyRoute(route.id)({})],
+  ['createLazyFileRoute', (route) => createLazyFileRoute(route.id)({})],
+  // State libraries create such copies, for example Valtio's `snapshot()`.
+  ['a frozen copy', (route) => Object.freeze(copyRoute(route))],
+])('%s: every hook reads the match of its route', async (_, getSource) => {
+  const read = vi.fn()
   const root = createRootRoute()
   const layout = createRoute({ getParentRoute: () => root, id: '_layout' })
-  const posts = createRoute({
+  const post = createRoute({
     getParentRoute: () => layout,
-    path: 'posts',
-    loader: () => 'posts',
+    path: 'posts/$postId',
+    validateSearch: () => ({ page: 2 }),
+    context: () => ({ user: 'Ada' }),
+    loaderDeps: () => ({ sort: 'asc' }),
+    loader: () => 'post',
   })
-  const details = createRoute({
-    getParentRoute: () => posts,
-    path: 'details',
-    loader: () => 'details',
+  // The hooks run below the route that they read.
+  const comment = createRoute({
+    getParentRoute: () => post,
+    path: 'comments/$commentId',
+    validateSearch: () => ({ page: 3 }),
+    context: () => ({ draft: true }),
+    loaderDeps: () => ({ sort: 'desc' }),
+    loader: () => 'comment',
     component: defineComponent({
       setup() {
-        const data = useLoaderData()
-        const match = useMatch()
+        const source = getSource(post)
+        const navigate = source.useNavigate()
+        read({
+          routeId: source.useMatch().value.routeId,
+          context: source.useRouteContext().value,
+          search: source.useSearch().value,
+          params: source.useParams().value,
+          loaderDeps: source.useLoaderDeps().value,
+          loaderData: source.useLoaderData().value,
+        })
         return () => (
-          <>
-            <Link to="./new">{() => data.value}</Link>
-            <ApiLink to="./new">{() => match.value.routeId}</ApiLink>
-          </>
+          <button onClick={() => navigate({ to: './edit' })}>Edit</button>
         )
       },
     }),
   })
-  const postsApi = getRouteApi('/_layout/posts')
-  const { useLoaderData, Link } = posts
-  const { useMatch, Link: ApiLink } = postsApi
-  expect(posts.useLoaderData).toBe(useLoaderData)
-  expect(posts.Link).toBe(Link)
-  expect(postsApi.useMatch).toBe(useMatch)
-  expect(postsApi.Link).toBe(ApiLink)
-  expect(postsApi.notFound()).toEqual({
-    isNotFound: true,
-    routeId: '/_layout/posts',
+  const edit = createRoute({ getParentRoute: () => post, path: 'edit' })
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ['/posts/1/comments/7'] }),
+    routeTree: root.addChildren([
+      layout.addChildren([post.addChildren([comment, edit])]),
+    ]),
   })
+  render(<RouterProvider router={router} />)
+
+  fireEvent.click(await screen.findByText('Edit'))
+  await vi.waitFor(() =>
+    expect(router.state.location.pathname).toBe('/posts/1/edit'),
+  )
+  expect(read).toHaveBeenCalledWith({
+    routeId: '/_layout/posts/$postId',
+    context: { user: 'Ada' },
+    search: { page: 2 },
+    params: expect.objectContaining({ postId: '1' }),
+    loaderDeps: { sort: 'asc' },
+    loaderData: 'post',
+  })
+})
+
+test('notFound of a route API names its route', () => {
+  expect(getRouteApi('/posts').notFound()).toEqual({
+    isNotFound: true,
+    routeId: '/posts',
+  })
+})
+
+test('the links of a route start at its path, also when taken off it before its tree exists', async () => {
+  const root = createRootRoute()
+  const layout = createRoute({ getParentRoute: () => root, id: '_layout' })
+  const posts = createRoute({ getParentRoute: () => layout, path: 'posts' })
+  const details = createRoute({
+    getParentRoute: () => posts,
+    path: 'details',
+    component: Details,
+  })
+  const { Link } = posts
+  const { Link: ApiLink } = getRouteApi('/_layout/posts')
+  function Details() {
+    return (
+      <>
+        <Link to="./new">Route</Link>
+        <ApiLink to="./new">Route API</ApiLink>
+      </>
+    )
+  }
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ['/posts/details'] }),
     routeTree: root.addChildren([
       layout.addChildren([posts.addChildren([details])]),
     ]),
   })
-  expect(posts.useLoaderData).toBe(useLoaderData)
-  expect(posts.Link).toBe(Link)
-  expect(postsApi.useMatch).toBe(useMatch)
-  expect(postsApi.Link).toBe(ApiLink)
   render(<RouterProvider router={router} />)
-  expect(await screen.findByText('posts')).toHaveAttribute('href', '/posts/new')
-  expect(screen.getByText('/_layout/posts')).toHaveAttribute(
-    'href',
-    '/posts/new',
-  )
+
+  expect(await screen.findByText('Route')).toHaveAttribute('href', '/posts/new')
+  expect(screen.getByText('Route API')).toHaveAttribute('href', '/posts/new')
 })
 
-it('binds subclassed constructors mixed with factory routes', async () => {
-  class LegacyRoot extends RootRoute {}
-  class LegacyRoute extends Route {}
-  class LegacyApi extends RouteApi<string> {}
-
-  const root = new LegacyRoot()
-  const legacy = new LegacyRoute({
-    getParentRoute: () => root,
+test('the link of a route in readonly state keeps its element', async () => {
+  const rootRoute = createRootRoute()
+  const indexRoute: AnyRoute = createRoute({
+    getParentRoute: () => rootRoute,
     path: '/',
     component: defineComponent({
       setup() {
-        const rootMatch = useRootMatch()
-        const indexMatch = useMatch()
+        const state = readonly({ route: indexRoute })
+        const count = ref(0)
         return () => (
           <>
-            <Link to="/posts">{() => rootMatch.value.routeId}</Link>
-            <ApiLink to="/posts">{() => indexMatch.value.routeId}</ApiLink>
+            <state.route.Link to="/">Index</state.route.Link>
+            <button onClick={() => count.value++}>Count {count.value}</button>
           </>
         )
       },
     }),
   })
-  const child = createRoute({ getParentRoute: () => root, path: 'posts' })
-  const legacyApi = new LegacyApi({ id: '/' })
-  expect(root).toBeInstanceOf(LegacyRoot)
-  expect(root).toBeInstanceOf(RootRoute)
-  expect(legacy).toBeInstanceOf(LegacyRoute)
-  expect(legacy).toBeInstanceOf(Route)
-  expect(legacyApi).toBeInstanceOf(LegacyApi)
-  expect(legacyApi).toBeInstanceOf(RouteApi)
-  const { useMatch: useRootMatch } = root
-  const { Link } = legacy
-  const { useMatch, Link: ApiLink } = legacyApi
-  expect(legacyApi.notFound()).toEqual({ isNotFound: true, routeId: '/' })
   const router = createRouter({
+    routeTree: rootRoute.addChildren([indexRoute]),
     history,
-    routeTree: root.addChildren([legacy, child]),
   })
-  expect(root.useMatch).toBe(useRootMatch)
-  expect(legacy.Link).toBe(Link)
-  expect(legacyApi.useMatch).toBe(useMatch)
-  expect(legacyApi.Link).toBe(ApiLink)
   render(<RouterProvider router={router} />)
-  expect(await screen.findByText('__root__')).toHaveAttribute('href', '/posts')
-  expect(screen.getByText('/')).toHaveAttribute('href', '/posts')
-})
+  const link = await screen.findByText('Index')
 
-describe('getRouteApi', () => {
-  it('should have the useMatch hook', () => {
-    const api = getRouteApi('foo')
-    expect(api.useMatch).toBeDefined()
-  })
+  fireEvent.click(screen.getByText('Count 0'))
 
-  it('should have the useRouteContext hook', () => {
-    const api = getRouteApi('foo')
-    expect(api.useRouteContext).toBeDefined()
-  })
-
-  it('should have the useSearch hook', () => {
-    const api = getRouteApi('foo')
-    expect(api.useSearch).toBeDefined()
-  })
-
-  it('should have the useParams hook', () => {
-    const api = getRouteApi('foo')
-    expect(api.useParams).toBeDefined()
-  })
-
-  it('should have the useLoaderData hook', () => {
-    const api = getRouteApi('foo')
-    expect(api.useLoaderData).toBeDefined()
-  })
-
-  it('should have the useLoaderDeps hook', () => {
-    const api = getRouteApi('foo')
-    expect(api.useLoaderDeps).toBeDefined()
-  })
-
-  it('should have the useNavigate hook', () => {
-    const api = getRouteApi('foo')
-    expect(api.useNavigate).toBeDefined()
-  })
-})
-
-describe('createRoute has the same hooks as getRouteApi', () => {
-  const routeApi = getRouteApi('foo')
-  const hookNames = Object.keys(routeApi).filter((key) => key.startsWith('use'))
-  const route = createRoute({} as any)
-
-  it.each(hookNames.map((name) => [name]))(
-    'should have the "%s" hook defined',
-    (hookName) => {
-      expect(route[hookName as keyof typeof route]).toBeDefined()
-    },
-  )
-})
-
-// Production creates the `Link` of a route on first read.
-describe.each(['test', 'production'])('Link of a route in %s', (env) => {
-  afterEach(() => {
-    vi.unstubAllEnvs()
-  })
-
-  it('keeps its element when the route is part of readonly state', async () => {
-    vi.stubEnv('NODE_ENV', env)
-    vi.resetModules()
-    const pkg = await import('../src')
-    const rootRoute = pkg.createRootRoute()
-    const indexRoute: AnyRoute = pkg.createRoute({
-      getParentRoute: () => rootRoute,
-      path: '/',
-      component: defineComponent({
-        setup() {
-          const state = readonly({ route: indexRoute })
-          const count = ref(0)
-          return () => (
-            <>
-              <state.route.Link to="/">Index</state.route.Link>
-              <button onClick={() => count.value++}>Count {count.value}</button>
-            </>
-          )
-        },
-      }),
-    })
-    const router = pkg.createRouter({
-      routeTree: rootRoute.addChildren([indexRoute]),
-      history: pkg.createBrowserHistory(),
-    })
-    render(<pkg.RouterProvider router={router} />)
-    const link = await screen.findByText('Index')
-
-    fireEvent.click(screen.getByText('Count 0'))
-
-    expect(await screen.findByText('Count 1')).toBeInTheDocument()
-    expect(screen.getByText('Index')).toBe(link)
-  })
+  expect(await screen.findByText('Count 1')).toBeInTheDocument()
+  expect(screen.getByText('Index')).toBe(link)
 })
 
 describe('onEnter event', () => {

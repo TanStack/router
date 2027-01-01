@@ -44,6 +44,7 @@ export type UseLoaderDataRoute<out TId> = <
   TSelected = unknown,
   TStructuralSharing extends boolean = boolean,
 >(
+  this: { id: string },
   opts?: UseLoaderDataBaseOptions<
     TRouter,
     TId,

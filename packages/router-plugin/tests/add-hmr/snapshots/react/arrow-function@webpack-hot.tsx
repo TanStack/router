@@ -23,10 +23,7 @@ export const Route = createFileRoute('/posts')({
 if (import.meta.webpackHot) {
   const hot = import.meta.webpackHot
   const hotData = (hot.data ??= {})
-  const routeId =
-    hotData['tsr-route-id'] ??
-    Route.id ??
-    (Route.isRoot ? '__root__' : undefined)
+  const routeId = hotData['tsr-route-id'] ?? Route.id ?? undefined
   if (routeId) {
     hotData['tsr-route-id'] = routeId
   }

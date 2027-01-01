@@ -2,7 +2,6 @@ import { describe, expectTypeOf, test } from 'vitest'
 import {
   BaseRootRoute,
   BaseRoute,
-  BaseRouteApi,
   isRedirect,
   redirect,
   type AnyRedirect,
@@ -90,22 +89,6 @@ describe('BaseRoute.redirect', () => {
   })
 })
 
-describe('BaseRouteApi.redirect', () => {
-  test('should have redirect property on BaseRouteApi', () => {
-    const routeApi = new BaseRouteApi({ id: '/users/$userId' })
-
-    expectTypeOf(routeApi.redirect).toBeFunction()
-  })
-
-  test('should create redirect with to option', () => {
-    const routeApi = new BaseRouteApi({ id: '/users/$userId' })
-
-    // Should be callable with to option
-    const result = routeApi.redirect({ to: '/' })
-    expectTypeOf(result).toMatchTypeOf<AnyRedirect>()
-  })
-})
-
 describe('redirect vs Route.redirect comparison', () => {
   test('regular redirect can use from for type inference', () => {
     // Regular redirect - from is optional but helps with type inference
@@ -128,16 +111,6 @@ describe('redirect vs Route.redirect comparison', () => {
       to: '/',
     })
     expectTypeOf(routeRedirect).toMatchTypeOf<AnyRedirect>()
-  })
-
-  test('RouteApi.redirect starts at its route', () => {
-    const routeApi = new BaseRouteApi({ id: '/posts/$postId' })
-
-    // RouteApi.redirect - a relative `to` is typed from the path of the route
-    const routeApiRedirect = routeApi.redirect({
-      to: '/',
-    })
-    expectTypeOf(routeApiRedirect).toMatchTypeOf<AnyRedirect>()
   })
 })
 

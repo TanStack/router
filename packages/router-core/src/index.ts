@@ -81,8 +81,12 @@ export type {
   FileRoutesByPath,
   CreateFileRoute,
   LazyRoute,
+  LazyRouteById,
   LazyRouteOptions,
   CreateLazyFileRoute,
+  CreateFileRouteFn,
+  CreateLazyRouteFn,
+  CreateLazyFileRouteFn,
 } from './fileRoute'
 
 export type { ParsedLocation } from './location'
@@ -173,9 +177,9 @@ export type { RootRouteId } from './root'
 
 export {
   BaseRoute,
-  BaseRouteApi,
   BaseRootRoute,
-  bindHooksOnRead as _bindHooksOnRead,
+  createRouteClass as _createRouteClass,
+  createRouteMask,
 } from './route'
 export type {
   AnyPathParams,
@@ -255,13 +259,18 @@ export type {
   RouteTypesById,
   RouteMask,
   RouteExtensions,
-  RouteLazyFn,
   RouteAddChildrenFn,
   RouteAddFileChildrenFn,
   RouteAddFileTypesFn,
   ResolveOptionalParams,
   ResolveRequiredParams,
   RootRoute,
+  CreateRouteFn,
+  CreateRootRouteFn,
+  CreateRootRouteWithContextFn,
+  AnyRootRoute,
+  RouteApi,
+  GetRouteApiFn,
   FilebaseRouteOptionsInterface,
 } from './route'
 export {

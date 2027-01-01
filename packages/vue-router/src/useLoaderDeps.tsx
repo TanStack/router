@@ -27,6 +27,7 @@ export type UseLoaderDepsRoute<out TId> = <
   TRouter extends AnyRouter = RegisteredRouter,
   TSelected = unknown,
 >(
+  this: { id: string },
   opts?: UseLoaderDepsBaseOptions<TRouter, TId, TSelected>,
 ) => Vue.Ref<UseLoaderDepsResult<TRouter, TId, TSelected>>
 

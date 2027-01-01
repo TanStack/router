@@ -102,6 +102,7 @@ export interface RedirectFnRoute<in out TDefaultFrom extends string = string> {
     const TTo extends string | undefined = undefined,
     const TMaskTo extends string = '',
   >(
+    this: { id: string },
     opts: RedirectOptionsRoute<TDefaultFrom, TRouter, TTo, TMaskTo>,
   ): Redirect<TRouter, TDefaultFrom, TTo, TDefaultFrom, TMaskTo>
 }

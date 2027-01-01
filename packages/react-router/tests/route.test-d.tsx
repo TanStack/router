@@ -11,6 +11,8 @@ import type {
   ControlledPromise,
   NavigateFn,
   NavigateOptions,
+  RootRoute,
+  Route,
   SearchSchemaInput,
 } from '@tanstack/react-router'
 import type {
@@ -322,6 +324,25 @@ test('when creating a child route from the root route', () => {
   expectTypeOf(invoicesRoute.fullPath).toEqualTypeOf<'/invoices'>()
   expectTypeOf(invoicesRoute.path).toEqualTypeOf<'invoices'>()
   expectTypeOf(invoicesRoute.id).toEqualTypeOf<'/invoices'>()
+})
+
+// The TanStack CLI generates route files like this one.
+test('when the parent of a child route is a RootRoute without type arguments', () => {
+  const createPage = (parentRoute: RootRoute) =>
+    createRoute({ getParentRoute: () => parentRoute, path: 'page' })
+  const page = createPage(createRootRoute())
+
+  expectTypeOf(page.fullPath).toEqualTypeOf<'/page'>()
+  expectTypeOf<Route['path']>().toEqualTypeOf<'/'>()
+})
+
+test('when adding a loader to a route', () => {
+  const route = createRoute({
+    getParentRoute: () => createRootRoute(),
+    path: 'posts',
+  }).updateLoader({ loader: () => ({ title: 'Post' }) })
+
+  expectTypeOf(route.types.loaderData).toEqualTypeOf<{ title: string }>()
 })
 
 test('when creating a child route from the root route with context', () => {

@@ -44,6 +44,7 @@ export type UseRouteContextRoute<out TFrom> = <
   TSelected = unknown,
   TStructuralSharing extends boolean = boolean,
 >(
+  this: { id: string },
   opts?: UseRouteContextBaseOptions<
     TRouter,
     TFrom,

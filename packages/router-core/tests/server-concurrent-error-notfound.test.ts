@@ -145,7 +145,7 @@ describe('concurrent route failure ordering', () => {
         notFoundComponent: inherited ? undefined : () => null,
       })
       if (inherited === 'cold' || inherited === 'warm') {
-        childRoute.lazy(async () => ({ options: { id: '/parent/child' } }))
+        childRoute.lazy(async () => ({ options: {} }) as any)
       }
       const router = createTestRouter({
         routeTree: rootRoute.addChildren([
