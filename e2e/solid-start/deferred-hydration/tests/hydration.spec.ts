@@ -461,6 +461,49 @@ test.describe('component-level Hydrate runtime strategies', () => {
     await expect(page.getByTestId('component-never-count')).toHaveText('0')
   })
 
+  test('hydrates split boundaries that open with the page', async ({
+    page,
+  }) => {
+    await page.goto('/components')
+
+    for (const id of ['split-load', 'dynamic-load', 'true-condition']) {
+      await clickAndExpectCount(
+        page,
+        `component-${id}-button`,
+        `component-${id}-count`,
+        '1',
+      )
+    }
+  })
+
+  test('keeps the server HTML of a split boundary until its code is loaded', async ({
+    page,
+    request,
+  }) => {
+    const html = await (await request.get('/components')).text()
+    let releaseChunks!: () => void
+    const released = new Promise<void>((resolve) => {
+      releaseChunks = resolve
+    })
+    await page.route('**/*.js', async (route) => {
+      // The HTML lists the scripts of the page, but not those of boundaries
+      if (!html.includes(new URL(route.request().url()).pathname)) {
+        await released
+      }
+      await route.continue()
+    })
+
+    await page.goto('/components', { waitUntil: 'commit' })
+    await expect(page.getByTestId('components-hydrated')).toBeAttached()
+
+    const button = page.getByTestId('component-split-load-button')
+    await expect(button).toHaveText('split load: 0')
+    await expect(button).toHaveAttribute('data-hydrated', 'false')
+
+    releaseChunks()
+    await expect(button).toHaveAttribute('data-hydrated', 'true')
+  })
+
   test('replays click after another interaction boundary hydrates first', async ({
     page,
   }) => {

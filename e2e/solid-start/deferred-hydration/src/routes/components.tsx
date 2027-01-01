@@ -80,6 +80,15 @@ function ComponentHydrationPage() {
       <Hydrate when={load()} split={false}>
         <InteractiveBox id="component-load" label="load" />
       </Hydrate>
+      <Hydrate when={load()}>
+        <InteractiveBox id="component-split-load" label="split load" />
+      </Hydrate>
+      <Hydrate when={() => load()}>
+        <InteractiveBox id="component-dynamic-load" label="dynamic load" />
+      </Hydrate>
+      <Hydrate when={condition(true)}>
+        <InteractiveBox id="component-true-condition" label="true condition" />
+      </Hydrate>
       <Hydrate when={idle({ timeout: 10 })} split={false}>
         <InteractiveBox id="component-idle" label="idle" />
       </Hydrate>
