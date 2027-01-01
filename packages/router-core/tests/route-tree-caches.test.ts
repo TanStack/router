@@ -145,18 +145,12 @@ test('reuses server caches after request cleanup without sharing match state', a
   expect(await (await request()).text()).toBe('/items/one%20two')
   const branch = item._branch
   const firstLocation = routers[0]!.latestLocation
-  const lightweightResult = routers[0]!['lightweightCache'].get(firstLocation)
   expect(branch).toEqual([root, item])
-  expect(lightweightResult).toBeDefined()
 
   expect(await (await request()).text()).toBe('/items/one%20two')
   expect(item._branch).toBe(branch)
   expect(routers[0]).not.toBe(routers[1])
   expect(routers[0]!.resolvePathCache).toBe(routers[1]!.resolvePathCache)
-  expect(routers[0]!['lightweightCache']).not.toBe(
-    routers[1]!['lightweightCache'],
-  )
-  expect(routers[1]!['lightweightCache'].get(firstLocation)).toBeUndefined()
   expect(routers[1]!.latestLocation).not.toBe(firstLocation)
   expect(routers[0]!._cache).not.toBe(routers[1]!._cache)
 })
@@ -179,7 +173,6 @@ test.each([
       isServer,
     })
     expect(first.resolvePathCache).not.toBe(second.resolvePathCache)
-    expect(first['lightweightCache']).not.toBe(second['lightweightCache'])
     expect(globalThis.__TSR_CACHE__).toBeUndefined()
   },
 )
@@ -215,15 +208,12 @@ test.each(['production', 'development'])(
       })
       const previousTree = router.processedTree
       const previousResolve = router.resolvePathCache
-      const previousLightweight = router['lightweightCache']
       expect(previousTree.matchCache.get('/ITEMS/one')).toBeDefined()
-      expect(previousLightweight.get(router.latestLocation)).toBeDefined()
 
       router.update({ caseSensitive })
 
       expect(router.processedTree).not.toBe(previousTree)
       expect(router.resolvePathCache).not.toBe(previousResolve)
-      expect(router['lightweightCache']).not.toBe(previousLightweight)
       expect(router.getMatchedRoutes('/ITEMS/one')[2] === item).toBe(
         !caseSensitive,
       )
@@ -325,12 +315,10 @@ test('keeps different route objects independent and resets derived caches when r
   expect(firstTree.item._interpolation).not.toBe(secondTree.item._interpolation)
 
   const previousResolve = first.resolvePathCache
-  const previousLightweight = first['lightweightCache']
   const previousBranch = firstTree.item._branch
   const previousInterpolation = firstTree.item._interpolation
   first.setRoutes(first.buildRouteTree())
   expect(first.resolvePathCache).not.toBe(previousResolve)
-  expect(first['lightweightCache']).not.toBe(previousLightweight)
   expect(firstTree.item._branch).toBeUndefined()
   expect(firstTree.item._interpolation).not.toBe(previousInterpolation)
   expect([...firstTree.item._interpolation!]).toEqual([

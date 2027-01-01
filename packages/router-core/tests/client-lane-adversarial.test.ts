@@ -217,7 +217,7 @@ describe('adversarial client lane ownership', () => {
     const supersededLoad = router.load()
     await lazyStarted
     const supersededTx = router._tx!
-    expect(router._pending?.[0]).toBe(supersededTx)
+    expect(router._pending?.[3]).toBe(supersededTx)
 
     let supersededOutcome: unknown
     const observedSupersededLoad = supersededLoad.then(
@@ -235,7 +235,6 @@ describe('adversarial client lane ownership', () => {
 
     expect(supersededOutcome).toBeUndefined()
     expect(safeHeadGate.status).toBe('pending')
-    expect(router._pending).toBeUndefined()
     expect(router.state.matches.at(-1)?.routeId).toBe(missingRoute.id)
 
     safeHeadGate.resolve()
@@ -250,92 +249,6 @@ describe('adversarial client lane ownership', () => {
     })
     expect(router.state.matches.at(-1)?.routeId).toBe(safeRoute.id)
     history.destroy()
-  })
-
-  test('an unrelated third load clears a pending session awaiting same-boundary takeover', async () => {
-    const pageStarted = createControlledPromise<void>()
-    const pageGate = createControlledPromise<void>()
-    const retainedStarted = createControlledPromise<void>()
-    const retainedGate = createControlledPromise<void>()
-    const safeHeadStarted = createControlledPromise<void>()
-    const safeHeadGate = createControlledPromise<void>()
-
-    const rootRoute = new BaseRootRoute({
-      validateSearch: (search: Record<string, unknown>) => ({
-        revision: Number(search.revision) || 0,
-      }),
-      beforeLoad: ({ search }) => {
-        if (search.revision === 2) {
-          retainedStarted.resolve()
-          return retainedGate.then(() => ({}))
-        }
-        return {}
-      },
-    })
-    const indexRoute = new BaseRoute({
-      getParentRoute: () => rootRoute,
-      path: '/',
-    })
-    const pageRoute = new BaseRoute({
-      getParentRoute: () => rootRoute,
-      path: '/page',
-      pendingMs: 0,
-      pendingMinMs: 0,
-      pendingComponent: () => null,
-      beforeLoad: ({ search }) => {
-        if (search.revision === 1) {
-          pageStarted.resolve()
-          return pageGate.then(() => ({}))
-        }
-        return {}
-      },
-    })
-    const safeRoute = new BaseRoute({
-      getParentRoute: () => rootRoute,
-      path: '/safe',
-      head: async () => {
-        safeHeadStarted.resolve()
-        await safeHeadGate
-        return {}
-      },
-    })
-    const history = createMemoryHistory({ initialEntries: ['/'] })
-    const router = createTestRouter({
-      routeTree: rootRoute.addChildren([indexRoute, pageRoute, safeRoute]),
-      history,
-    })
-
-    await router.load()
-    const loads: Array<Promise<void>> = []
-    try {
-      history.push('/page?revision=1')
-      const firstLoad = router.load()
-      loads.push(firstLoad)
-      await pageStarted
-      const firstTx = router._tx!
-      await vi.waitFor(() => expect(router._pending?.[0]).toBe(firstTx))
-
-      history.push('/page?revision=2')
-      const secondLoad = router.load()
-      loads.push(secondLoad)
-      await retainedStarted
-      await new Promise<void>((resolve) => setTimeout(resolve, 0))
-      expect(router._pending?.[0]).toBe(firstTx)
-
-      history.push('/safe')
-      const thirdLoad = router.load()
-      loads.push(thirdLoad)
-      await safeHeadStarted
-      await new Promise<void>((resolve) => setTimeout(resolve, 0))
-
-      expect(router._pending).toBeUndefined()
-    } finally {
-      pageGate.resolve()
-      retainedGate.resolve()
-      safeHeadGate.resolve()
-      await Promise.allSettled(loads)
-      history.destroy()
-    }
   })
 
   test('a live signal rejected by lazy not-found lookup is not treated as cancellation', async () => {

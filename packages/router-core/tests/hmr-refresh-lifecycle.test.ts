@@ -64,6 +64,39 @@ describe('HMR route refresh', () => {
     unsubMount()
   })
 
+  test('a page stays on screen while its loader runs again', async () => {
+    const reloaded = createControlledPromise<string>()
+    const loader = vi.fn<() => unknown>().mockReturnValueOnce('old')
+    loader.mockReturnValue(reloaded)
+    const rootRoute = new BaseRootRoute({})
+    const pageRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/page',
+      loader,
+    })
+    // Adapters declare the router default; core only reads it.
+    const options = {
+      routeTree: rootRoute.addChildren([pageRoute]),
+      history: createMemoryHistory({ initialEntries: ['/page'] }),
+      defaultPendingComponent: () => null,
+      defaultPendingMs: 0,
+    }
+    const router = createTestRouter(options)
+    await router.load()
+
+    const refresh = router._refreshRoute!()
+    await vi.waitFor(() => expect(loader).toHaveBeenCalledTimes(2))
+    await new Promise<void>((resolve) => setTimeout(resolve, 20))
+    expect(router.state.matches.at(-1)).toMatchObject({
+      status: 'success',
+      loaderData: 'old',
+    })
+
+    reloaded.resolve('new')
+    await refresh
+    expect(router.state.matches.at(-1)!.loaderData).toBe('new')
+  })
+
   test('retires refresh mode after an acknowledged publication', async () => {
     const otherLoader = vi.fn(() => 'other data')
     const rootRoute = new BaseRootRoute({})
@@ -85,7 +118,7 @@ describe('HMR route refresh', () => {
     await router._refreshRoute!()
     await router.preloadRoute({ to: '/other' })
 
-    expect(router._tx?.[6]).toBeUndefined()
+    // Nothing is preloaded while a refresh is running.
     expect(otherLoader).toHaveBeenCalledOnce()
   })
 

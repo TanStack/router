@@ -179,6 +179,55 @@ test('server loads reuse a location prepared with updated router options', async
   expect(input).not.toHaveBeenCalled()
 })
 
+test('server loads follow options that are updated without a new history', async () => {
+  const root = new BaseRootRoute()
+  const router = createTestRouter({
+    isServer: true,
+    history: createServerHistory('/app/target'),
+    routeTree: root.addChildren([
+      new BaseRoute({
+        getParentRoute: () => root,
+        path: '/target',
+        loader: () => 'target',
+      }),
+    ]),
+  })
+  router.update({ basepath: '/app' })
+
+  await router.load()
+
+  expect(router.state.location.pathname).toBe('/target')
+  expect(router.state.matches.at(-1)?.loaderData).toBe('target')
+})
+
+test('server loads evaluate the input rewrite again', async () => {
+  const session: { user?: string } = {}
+  const root = new BaseRootRoute()
+  const router = createTestRouter({
+    isServer: true,
+    history: createServerHistory('/'),
+    routeTree: root.addChildren(
+      ['/welcome', '/dashboard'].map(
+        (path) => new BaseRoute({ getParentRoute: () => root, path }),
+      ),
+    ),
+    rewrite: {
+      input: ({ url }): undefined => {
+        url.pathname = session.user ? '/dashboard' : '/welcome'
+      },
+      output: ({ url }): undefined => {
+        url.pathname = '/'
+      },
+    },
+  })
+  // The session is only known after the router was created.
+  session.user = 'flo'
+
+  await router.load()
+
+  expect(router.state.matches.at(-1)!.fullPath).toBe('/dashboard')
+})
+
 test.each([false, true])(
   'router navigation respects isServer=%s with memory history',
   async (isServer) => {
@@ -210,6 +259,31 @@ test.each([false, true])(
   },
 )
 
+test('hooks find the location of the request in the router state', async () => {
+  const locations: Array<string> = []
+  const root = new BaseRootRoute()
+  const router = createTestRouter({
+    isServer: true,
+    routeTree: root.addChildren([
+      new BaseRoute({
+        getParentRoute: () => root,
+        path: '/posts',
+        beforeLoad: () => {
+          locations.push(router.state.location.href)
+        },
+      }),
+    ]),
+  })
+
+  const response = await createRequestHandler({
+    createRouter: () => router,
+    request: new Request('https://example.com/posts?page=2'),
+  })(() => new Response())
+
+  expect(response.status).toBe(200)
+  expect(locations).toEqual(['/posts?page=2'])
+})
+
 test('server navigation entry points resolve without building or loading', async () => {
   const router = createTestRouter({
     isServer: true,
@@ -222,13 +296,12 @@ test('server navigation entry points resolve without building or loading', async
   await router.navigate({ to: '/' })
   await router.navigate({ href: 'https://example.com', reloadDocument: true })
   await router.navigate({ to: '/', reloadDocument: true, replace: true })
-  await router.buildAndCommitLocation({ to: '/' })
   await router.commitLocation(location)
 
   expect(build).not.toHaveBeenCalled()
   expect(load).not.toHaveBeenCalled()
   expect(router._pendingLocation).toBeUndefined()
-  expect(router._commitPromise).toBeUndefined()
+  expect(router._settled).toBeUndefined()
 })
 
 test('server navigation listeners can subscribe to the upcoming load', async () => {
@@ -251,10 +324,10 @@ test('server navigation listeners can subscribe to the upcoming load', async () 
   expect(events).toEqual(['onBeforeNavigate', 'onBeforeLoad', 'beforeLoad'])
 })
 
-test('server loads without listeners still check cancellation before matching', async () => {
+test('server loads without listeners still check cancellation before loading', async () => {
   const controller = new AbortController()
   const cancellation = new Error('disconnected')
-  const loaderDeps = vi.fn(() => ({}))
+  const beforeLoad = vi.fn()
   const router = createTestRouter({
     isServer: true,
     routeTree: new BaseRootRoute({
@@ -262,14 +335,14 @@ test('server loads without listeners still check cancellation before matching', 
         controller.abort(cancellation)
         return {}
       },
-      loaderDeps,
+      beforeLoad,
     }),
   })
 
   await expect(loadServerResponse(router, '/', controller.signal)).rejects.toBe(
     cancellation,
   )
-  expect(loaderDeps).not.toHaveBeenCalled()
+  expect(beforeLoad).not.toHaveBeenCalled()
 })
 
 test.each(['beforeLoad', 'loader'] as const)(

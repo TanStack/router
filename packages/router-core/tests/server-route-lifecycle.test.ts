@@ -18,13 +18,10 @@ test('server match readers share one snapshot per request', async () => {
         history: createMemoryHistory({ initialEntries: [`/${id}`] }),
         isServer: true,
       })
-      const reader = router.stores.getMatchStore(page.id)
-      expect(reader.get()).toBeUndefined()
       await router.load()
       const { matches } = router.state
-      expect(router.stores.ids.get()).toEqual([root.id, page.id])
       expect(matches[1]?.loaderData).toBe(id)
-      expect(reader.get()).toBe(matches[1])
+      expect(router.stores.byRoute?.get(page.id)).toBe(matches[1])
       expect(router.state.matches).toBe(matches)
     }),
   )

@@ -106,21 +106,19 @@ export function useMatchField(
 
   if (isServer ?? router.isServer) {
     const value = select(
-      routeId ? router.stores.byRoute.get(routeId)?.get() : undefined,
+      routeId ? router.stores.byRoute?.get(routeId) : undefined,
     )
     return serverRef(value)
   }
 
   const owned = routeId === nearestRouteId
-  const match = field
-    ? owned
+  const match =
+    field && owned
       ? nearest?.[1 /* match */]
-      : useSelector(router.stores.published, (matches) =>
-          matches.find((match) => match.routeId === routeId),
+      : useSelector(
+          field ? router.stores.published : router.stores.matches,
+          (matches) => matches.find((match) => match.routeId === routeId),
         )
-    : routeId
-      ? useSelector(router.stores.getMatchStore(routeId))
-      : undefined
   let lastOwnedMatch: AnyRouteMatch | undefined
   const result = Vue.computed(() => {
     const current = match?.value

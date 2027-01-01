@@ -215,7 +215,39 @@ describe('params.parse route selection', () => {
       expect(() =>
         router.matchRoutes('/boom', {}, { throwOnError: true }),
       ).toThrow(PathParamError)
+      expect(() =>
+        router.matchRoutes(router.buildLocation({ to: '/boom' } as any), {
+          throwOnError: true,
+        }),
+      ).toThrow(PathParamError)
     })
+
+    it.each([0, '', false, new Error('invalid deps')])(
+      'throwOnError throws what loaderDeps throws: %j',
+      (cause) => {
+        const rootRoute = new BaseRootRoute({})
+        const page = new BaseRoute({
+          getParentRoute: () => rootRoute,
+          path: '/page',
+          loaderDeps: (): {} => {
+            throw cause
+          },
+        })
+        const router = createTestRouter({
+          routeTree: rootRoute.addChildren([page]),
+          history: createMemoryHistory({ initialEntries: ['/'] }),
+        })
+        const thrown = vi.fn()
+
+        try {
+          router.matchRoutes('/page', {}, { throwOnError: true })
+        } catch (error) {
+          thrown(error)
+        }
+
+        expect(thrown).toHaveBeenCalledExactlyOnceWith(cause)
+      },
+    )
 
     it('falls back when the guarded parameter cannot be decoded', () => {
       const rootRoute = new BaseRootRoute({})
@@ -955,6 +987,50 @@ describe('params.parse route selection', () => {
       expect(findRouteMatch('/en', processedTree)?.route.id).toBe('/{-$lang}')
       expect(findRouteMatch('/', processedTree)?.route.id).toBe('/{-$lang}')
       expect(findRouteMatch('/about', processedTree)).toBeNull()
+    })
+  })
+
+  it('hands what a parser returns to the routes below, but not to those above', () => {
+    const rootRoute = new BaseRootRoute({})
+    const shop = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/shop',
+      params: { parse: () => ({ currency: 'EUR' }) },
+    })
+    const list = new BaseRoute({
+      getParentRoute: () => shop,
+      path: 'list',
+      params: { parse: () => ({ view: 'grid' }) },
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([shop.addChildren([list])]),
+      history: createMemoryHistory(),
+    })
+
+    expect(
+      router.matchRoutes('/shop/list', {}).map((match) => match._strictParams),
+    ).toEqual([{}, { currency: 'EUR' }, { currency: 'EUR', view: 'grid' }])
+  })
+
+  it('keeps a falsy value that a route above has parsed', () => {
+    const rootRoute = new BaseRootRoute({})
+    const page = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/pages/$page',
+      params: { parse: (raw: { page: string }) => ({ page: +raw.page }) },
+    })
+    const item = new BaseRoute({
+      getParentRoute: () => page,
+      path: '$item',
+    })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([page.addChildren([item])]),
+      history: createMemoryHistory(),
+    })
+
+    expect(router.matchRoutes('/pages/0/7', {}).at(-1)!.params).toEqual({
+      page: 0,
+      item: '7',
     })
   })
 

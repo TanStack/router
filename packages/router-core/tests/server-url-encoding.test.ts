@@ -128,3 +128,28 @@ describe.each([false, true])('SSR URL encoding (rewrite: %s)', (rewrite) => {
     },
   )
 })
+
+test.each(['대한민국', '😀', 'file name'])(
+  'serves a search value that a custom serializer writes as %s',
+  async (value) => {
+    const rootRoute = new BaseRootRoute()
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([
+        new BaseRoute({ getParentRoute: () => rootRoute, path: '/search' }),
+      ]),
+      isServer: true,
+      parseSearch: (search) => Object.fromEntries(new URLSearchParams(search)),
+      stringifySearch: (search) => `?q=${search.q}`,
+    })
+
+    const response = await loadServerResponse(
+      router,
+      `/search?q=${encodeURIComponent(value)}`,
+    )
+
+    // A redirect would point to the requested URL and never end.
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Location')).toBeNull()
+    expect(router.state.location.search).toEqual({ q: value })
+  },
+)

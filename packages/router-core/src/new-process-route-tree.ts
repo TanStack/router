@@ -521,7 +521,7 @@ export function findFlatMatch<T extends Extract<RouteLike, { from: string }>>(
 export function findSingleMatch(
   from: string,
   caseSensitive: boolean,
-  fuzzy: boolean,
+  fuzzy: boolean | undefined,
   path: string,
   processedTree: ProcessedTree<any, any, { from: string }>,
 ) {
@@ -801,8 +801,7 @@ function findMatch<T extends RouteLike>(
   // of the same template reuse the branch but never a parser's input.
   function extract(candidate: Candidate<T>, validating = false) {
     const { node, skipped, capture: previous } = candidate
-    // Keep fast properties on V8 for repeated copies of the same route's keys.
-    const params: Record<string, string> = Object.setPrototypeOf({}, null)
+    const params: Record<string, string> = createNull()
     let depth = previous?.depth ?? 1
     let part = previous?.part ?? 1
     let param = previous?.param ?? 0

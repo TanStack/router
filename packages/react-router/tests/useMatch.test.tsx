@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -12,6 +13,7 @@ import {
   Link,
   Outlet,
   RouterProvider,
+  createControlledPromise,
   createMemoryHistory,
   createRootRoute,
   createRoute,
@@ -164,6 +166,42 @@ describe('useMatch', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Posts' }))
     expect(await screen.findByText('PostsTitle')).toBeInTheDocument()
     expect(screen.getByTestId('targeted-route')).toHaveTextContent('/posts')
+  })
+
+  test('the progress of another route neither selects nor renders again', async () => {
+    let guard = Promise.resolve()
+    const select = vi.fn((match: { id: string }) => ({ id: match.id }))
+    const rendered = vi.fn()
+    function Page() {
+      rendered()
+      return <p>{useMatch({ from: '/page', select } as any).id}</p>
+    }
+    const rootRoute = createRootRoute({ beforeLoad: () => guard })
+    const pageRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/page',
+      component: Page,
+    })
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([pageRoute]),
+      history: createMemoryHistory({ initialEntries: ['/page'] }),
+    })
+    render(<RouterProvider router={router} />)
+    await screen.findByText('/page/page')
+    select.mockClear()
+    rendered.mockClear()
+
+    const gate = createControlledPromise<void>()
+    guard = gate
+    let load: Promise<void> | undefined
+    await act(async () => {
+      load = router.load()
+    })
+    expect(router.state.matches[0]?.isFetching).toBe('beforeLoad')
+    expect(select).not.toHaveBeenCalled()
+    expect(rendered).not.toHaveBeenCalled()
+    gate.resolve()
+    await act(() => load!)
   })
 
   test('tracks presentation generations across replacement and re-entry', async () => {

@@ -873,7 +873,7 @@ export function createStartHandler<TRegister = Register>(
           })
 
           // `additionalContext` is request-scoped and only read from router.options
-          // during load; avoid a full router.update() and redundant location parse.
+          // during load; avoid a full router.update() with another location parse.
           routerInstance.options.additionalContext = { serverContext }
           await routerInstance.load({
             _document: documentSsr,
