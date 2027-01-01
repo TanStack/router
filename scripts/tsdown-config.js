@@ -4,6 +4,35 @@ import { pathToFileURL } from 'node:url'
 const require = createRequire(import.meta.url)
 
 /**
+ * Keeps class fields native in the matching files. Our tsconfig implies
+ * `useDefineForClassFields: false`, with which Rolldown assigns them in the
+ * constructor. V8 puts functions that are assigned to a property into the old
+ * generation, where each one holds its whole object until the next major GC.
+ *
+ * Use it only for classes created per request. Safari and Firefox are slower
+ * to create objects with native fields, such as a large route tree.
+ *
+ * @param {RegExp} id
+ * @returns {import('tsdown').TsdownPlugin}
+ */
+export function nativeClassFields(id) {
+  return {
+    name: 'native-class-fields',
+    transform: {
+      filter: { id },
+      async handler(code, file) {
+        const { transformWithOxc } = await import('vite')
+        const result = await transformWithOxc(code, file, {
+          tsconfig: false,
+          typescript: { removeClassFieldsWithoutInitializer: true },
+        })
+        return { code: result.code, map: result.map, moduleType: 'js' }
+      },
+    },
+  }
+}
+
+/**
  * The build shared by all published packages: one output file per source file
  * in `dist/esm`, each with its declarations.
  *

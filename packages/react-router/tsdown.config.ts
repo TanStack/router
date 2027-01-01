@@ -1,4 +1,7 @@
-import { packageConfig } from '../../scripts/tsdown-config.js'
+import {
+  nativeClassFields,
+  packageConfig,
+} from '../../scripts/tsdown-config.js'
 
 export default packageConfig({
   entry: [
@@ -9,4 +12,5 @@ export default packageConfig({
     './src/ssr/server.ts',
   ],
   cjs: true,
+  plugins: [nativeClassFields(/[\\/]CatchBoundary\.tsx$/)],
 })
