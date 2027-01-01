@@ -14,15 +14,6 @@ import type {
 
 type DehydratedQuery = ReturnType<typeof dehydrateQuery>
 
-const shouldDehydrateAllQueries = () => true
-
-type QueryStreamState = {
-  controller: ReadableStreamDefaultController<Array<DehydratedQuery>>
-  sentQueries: Set<string>
-  unsubscribe: () => void
-  pendingQueries?: Map<string, Query>
-}
-
 export type RouterSsrQueryOptions<TRouter extends AnyRouter> = {
   router: TRouter
   queryClient: QueryClient
@@ -40,8 +31,11 @@ export type RouterSsrQueryOptions<TRouter extends AnyRouter> = {
 
 type DehydratedRouterQueryState = {
   query: {
-    initial?: Array<DehydratedQuery>
-    stream: ReadableStream<Array<DehydratedQuery>>
+    initial: Array<DehydratedQuery>
+    /** Batches of queries that render started. The browser replaces `push`. */
+    late: Pick<Array<Array<DehydratedQuery>>, 'forEach'> & {
+      push: (queries: Array<DehydratedQuery>) => unknown
+    }
   }
 }
 
@@ -54,32 +48,14 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
 }: RouterSsrQueryOptions<TRouter>) {
   if (isServer ?? router.isServer) {
     const originalDehydrate = router.options.dehydrate
-    let streamState: QueryStreamState | undefined
+    let unsubscribe: (() => void) | undefined
+    let pendingQueries: Map<string, Query> | undefined
     let cleanedUp = false
-
-    const finalizeQueryStream = (failure?: { error: unknown }) => {
-      const state = streamState
-      streamState = undefined
-      if (!state) {
-        return
-      }
-
-      state.unsubscribe()
-
-      try {
-        if (failure) {
-          state.controller.error(failure.error)
-        } else {
-          state.controller.close()
-        }
-      } catch {
-        // The stream consumer can already have cancelled the stream.
-      }
-    }
 
     const teardown = () => {
       cleanedUp = true
-      finalizeQueryStream()
+      unsubscribe?.()
+      unsubscribe = pendingQueries = undefined
       // Clearing destroys queries, aborts in-flight work, and cancels gcTime
       // handles that would otherwise retain request state for up to 5 minutes.
       queryClient.clear()
@@ -114,176 +90,114 @@ export function setupCoreRouterSsrQueryIntegration<TRouter extends AnyRouter>({
         return
       }
 
-      const currentDehydrateOptions = queryClient.getDefaultOptions().dehydrate
+      const defaultOptions = queryClient.getDefaultOptions().dehydrate
       const shouldDehydrateQuery =
         dehydrateOptions?.shouldDehydrateQuery ??
-        currentDehydrateOptions?.shouldDehydrateQuery ??
-        shouldDehydrateAllQueries
+        defaultOptions?.shouldDehydrateQuery
       const serializeData =
-        dehydrateOptions?.serializeData ??
-        currentDehydrateOptions?.serializeData
+        dehydrateOptions?.serializeData ?? defaultOptions?.serializeData
       const shouldRedactErrors =
         dehydrateOptions?.shouldRedactErrors ??
-        currentDehydrateOptions?.shouldRedactErrors
-      const initialQueries = new Array<DehydratedQuery>()
+        defaultOptions?.shouldRedactErrors
+      const queryCache = queryClient.getQueryCache()
+      const serverSsr = router.serverSsr!
       const sentQueries = new Set<string>()
 
-      for (const query of queryClient.getQueryCache().getAll()) {
-        if (shouldDehydrateQuery(query)) {
-          initialQueries.push(
-            dehydrateQuery(query, serializeData, shouldRedactErrors),
-          )
-          sentQueries.add(query.queryHash)
-        }
-      }
-
-      let controller!: ReadableStreamDefaultController<Array<DehydratedQuery>>
-      const stream = new ReadableStream<Array<DehydratedQuery>>({
-        start(value) {
-          controller = value
-        },
-      })
-      const flushPendingQueries = () => {
-        const state = streamState
-        const queries = state?.pendingQueries
-        if (!state || !queries) {
-          return
-        }
-        state.pendingQueries = undefined
-
-        const dehydratedQueries = new Array<DehydratedQuery>()
-
-        for (const query of queries.values()) {
+      const dehydrateQueries = (queries: Iterable<Query>) => {
+        const dehydrated: Array<DehydratedQuery> = []
+        for (const query of queries) {
           if (
-            state.sentQueries.has(query.queryHash) ||
-            !shouldDehydrateQuery(query)
+            !sentQueries.has(query.queryHash) &&
+            (!shouldDehydrateQuery || shouldDehydrateQuery(query))
           ) {
-            continue
+            sentQueries.add(query.queryHash)
+            dehydrated.push(
+              dehydrateQuery(query, serializeData, shouldRedactErrors),
+            )
           }
-
-          dehydratedQueries.push(
-            dehydrateQuery(query, serializeData, shouldRedactErrors),
-          )
-          state.sentQueries.add(query.queryHash)
         }
+        return dehydrated
+      }
 
-        if (dehydratedQueries.length > 0) {
-          state.controller.enqueue(dehydratedQueries)
+      const initial = dehydrateQueries(queryCache.getAll())
+      const late: Array<Array<DehydratedQuery>> = []
+
+      const flushPendingQueries = () => {
+        const queries = pendingQueries
+        pendingQueries = undefined
+        if (!queries) {
+          return
+        }
+        try {
+          const dehydrated = dehydrateQueries(queries.values())
+          if (dehydrated.length) {
+            serverSsr.pushDehydrated(late, dehydrated)
+          }
+        } catch (error) {
+          console.error('Error dehydrating queries:', error)
         }
       }
-      const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
-        const state = streamState
-        if (!state) {
-          return
-        }
-        if (
-          state.sentQueries.has(event.query.queryHash) ||
-          // The promise is not set yet for the first query-cache event.
-          !event.query.promise
-        ) {
-          return
-        }
 
-        if (!state.pendingQueries) {
-          state.pendingQueries = new Map()
+      unsubscribe = queryCache.subscribe(({ query }) => {
+        // The promise is not set yet for the first query-cache event.
+        if (!query.promise) {
+          return
+        }
+        if (!pendingQueries) {
+          pendingQueries = new Map()
           // Flush before React resumes resolved Suspense boundaries while
           // still batching queries that settle in the same turn.
-          queueMicrotask(() => {
-            try {
-              flushPendingQueries()
-            } catch (error) {
-              finalizeQueryStream({ error })
-            }
-          })
+          queueMicrotask(flushPendingQueries)
         }
-        state.pendingQueries.set(event.query.queryHash, event.query)
+        pendingQueries.set(query.queryHash, query)
       })
-      streamState = { controller, sentQueries, unsubscribe }
 
-      const finishRendering = () => {
-        try {
-          flushPendingQueries()
-        } catch (error) {
-          finalizeQueryStream({ error })
-          return
-        }
-        finalizeQueryStream()
-      }
+      serverSsr.onRenderFinished(() => {
+        unsubscribe?.()
+        flushPendingQueries()
+      })
 
-      router.serverSsr!.onRenderFinished(finishRendering)
-      return {
-        ...originalDehydrated,
-        query: {
-          ...(initialQueries.length > 0 && {
-            initial: initialQueries,
-          }),
-          stream,
-        },
-      }
+      return { ...originalDehydrated, query: { initial, late } }
     }
     return
   }
   const originalHydrate = router.options.hydrate
   router.options.hydrate = async (dehydrated: DehydratedRouterQueryState) => {
-    const query = dehydrated.query
-    try {
-      await originalHydrate?.(dehydrated)
+    await originalHydrate?.(dehydrated)
 
-      if (query.initial) {
-        hydrateQueryClient(
-          queryClient,
-          { queries: query.initial },
-          hydrateOptions,
-        )
+    const { initial, late } = dehydrated.query
+    const hydrateQueries = (queries: Array<DehydratedQuery>) =>
+      hydrateQueryClient(queryClient, { queries }, hydrateOptions)
+    const hydrateLateQueries = (queries: Array<DehydratedQuery>) => {
+      try {
+        hydrateQueries(queries)
+      } catch (error) {
+        console.error('Error hydrating queries:', error)
       }
-    } catch (error) {
-      void query.stream.cancel(error).catch(() => {})
-      throw error
     }
 
-    const reader = query.stream.getReader()
-    void (async () => {
-      try {
-        for (;;) {
-          const { done, value } = await reader.read()
-          if (done) {
-            return
-          }
-          hydrateQueryClient(queryClient, { queries: value }, hydrateOptions)
-        }
-      } catch (error) {
-        console.error('Error reading query stream:', error)
-        void reader.cancel(error).catch(() => {})
-      } finally {
-        reader.releaseLock()
-      }
-    })()
+    hydrateQueries(initial)
+    late.forEach(hydrateLateQueries)
+    // The server sends every later batch as a script that calls `push`.
+    late.push = hydrateLateQueries
   }
   if (handleRedirects) {
-    const originalMutationCacheConfig = queryClient.getMutationCache().config
-    queryClient.getMutationCache().config = {
-      ...originalMutationCacheConfig,
-      onError: (error, ...rest) => {
-        if (isRedirect(error)) {
-          error.options._fromLocation = router.stores.location.get()
-          return router.navigate(router.resolveRedirect(error).options)
-        }
+    const caches: Array<{
+      config: { onError?: (error: Error, ...rest: Array<any>) => unknown }
+    }> = [queryClient.getMutationCache(), queryClient.getQueryCache()]
+    for (const cache of caches) {
+      const originalConfig = cache.config
+      cache.config = {
+        ...originalConfig,
+        onError: (error, ...rest) => {
+          if (isRedirect(error)) {
+            error.options._fromLocation = router.stores.location.get()
+            return router.navigate(router.resolveRedirect(error).options)
+          }
 
-        return originalMutationCacheConfig.onError?.(error, ...rest)
-      },
-    }
-
-    const originalQueryCacheConfig = queryClient.getQueryCache().config
-    queryClient.getQueryCache().config = {
-      ...originalQueryCacheConfig,
-      onError: (error, ...rest) => {
-        if (isRedirect(error)) {
-          error.options._fromLocation = router.stores.location.get()
-          return router.navigate(router.resolveRedirect(error).options)
-        }
-
-        return originalQueryCacheConfig.onError?.(error, ...rest)
-      },
+          return originalConfig.onError?.(error, ...rest)
+        },
+      }
     }
   }
 }

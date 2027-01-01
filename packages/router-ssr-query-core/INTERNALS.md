@@ -4,7 +4,7 @@
 
 This package connects server-side rendering (SSR) in TanStack Router to a TanStack Query `QueryClient`.
 
-The integration sends the initial Query state with Router dehydration data. It sends render-time queries through a `ReadableStream`.
+The integration sends the initial Query state with Router dehydration data. It sends render-time queries in later scripts of the same document. This document calls them late queries.
 
 The React, Solid, and Vue packages call the same core function. This document gives details of that shared implementation.
 
@@ -41,17 +41,15 @@ The integration adds one `query` property to the Router dehydration data:
 ```ts
 type DehydratedRouterQueryState = {
   query: {
-    initial?: Array<DehydratedQuery>
-    stream: ReadableStream<Array<DehydratedQuery>>
+    initial: Array<DehydratedQuery>
+    late: Array<Array<DehydratedQuery>>
   }
 }
 ```
 
-The `query` property groups the Query transport data. The `stream` property is always present in data that the client receives.
+The `query` property groups the Query transport data. Both arrays are always present in data that the client receives.
 
-When available, `initial` contains an array of queries from initial dehydration.
-
-The integration adds `initial` only when initial dehydration selects one or more queries.
+`initial` contains the queries from initial dehydration. `late` contains one array for each batch of late queries.
 
 The transport contains Query entries exclusively.
 
@@ -59,13 +57,17 @@ The transport contains Query entries exclusively.
 
 The transport uses `shouldDehydrateQuery`, `serializeData`, and `shouldRedactErrors` from these options.
 
-Each initial entry and each stream entry has the `DehydratedQuery` shape.
+Each entry has the `DehydratedQuery` shape. Thus, initial and late queries use the same query data shape.
 
-Thus, the initial payload and all stream chunks use the same query data shape.
+Router serializes both arrays and pending promises with Seroval.
 
-Router serializes the stream and pending promises with Seroval. The browser receives a separate reconstructed `ReadableStream`.
+The integration sends each late batch with `serverSsr.pushDehydrated(late, batch)`. Router then sends a script that calls `push` on the array in the browser.
 
-Server request cleanup controls the lifetime of the server stream.
+A batch that exists before Router serializes the array becomes part of the Router data.
+
+The transport does not use a `ReadableStream`. Its browser code adds almost 2 kB to each document, also when no late query exists.
+
+A stream reader can also freeze the page in WebKit when it releases its lock ([#8795](https://github.com/TanStack/router/issues/8795)).
 
 ## Server Setup
 
@@ -79,17 +81,14 @@ The integration adds an `onServerSsrAttach` listener. This listener registers Qu
 
 A redirect or loader error before dehydration can stop the request. The cleanup listener clears the request-owned `QueryClient`.
 
-`shouldDehydrateAllQueries` is the fallback Query filter.
-
-This filter selects every Query status, including `pending`. An explicit filter or a Query filter in the current defaults replaces this fallback.
+Without a Query filter, the integration selects every Query status, including `pending`.
 
 ## Initial Dehydration
 
 Initial dehydration uses the usual precedence of TanStack Query options:
 
 - The explicit `dehydrateOptions.shouldDehydrateQuery` filter
-- The Query filter in the default options at that time
-- The `shouldDehydrateAllQueries` fallback.
+- The Query filter in the default options at that time.
 
 The integration uses the first available filter.
 
@@ -97,7 +96,7 @@ The integration selects this filter after it awaits the Router dehydration funct
 
 At the same time, the integration selects `serializeData` and `shouldRedactErrors`. Explicit options have priority over the current Query defaults.
 
-The integration uses these selected options for the initial queries and the Query stream.
+The integration uses these selected options for the initial and the late queries.
 
 The initial Query state can contain completed queries and pending queries. A selected pending query can contain an active retryer promise.
 
@@ -107,40 +106,28 @@ An active retryer supplies the property value. An inactive retryer supplies `und
 
 The integration calls `dehydrateQuery` for each selected query. This preserves query state, pending promises, `meta`, and `queryType`.
 
-The initial loop records each selected query hash in `sentQueries`.
+Dehydration records each selected query hash in `sentQueries`.
 
 The integration associates each hash with its first transported query version for the request.
 
-After the initial Query state exists, the integration creates the Query stream. Then it subscribes before framework rendering starts.
-
-When one or more initial queries exist, the returned `query.initial` contains the initial Query state.
+After the initial Query state exists, the integration subscribes to the Query cache. This occurs before framework rendering starts.
 
 The selected payload contains Query state and can contain `meta` and `queryType`.
 
 The application configures general Query options and cache configuration separately.
 
-The stream remains present for render-time queries.
+## Request State
 
-## Stream State
+The integration keeps this state for a request:
 
-`QueryStreamState` owns these active server resources:
-
-- The stream controller
-- The set of sent query hashes
 - The function that unsubscribes from the Query cache
-- The optional pending-query map.
+- The optional pending-query map
+- The set of sent query hashes
+- The `cleanedUp` flag.
 
-`streamState` contains one full `QueryStreamState` object or `undefined`. The `undefined` value represents an inactive Query stream.
+Render completion and request cleanup remove the subscription and the pending-query map.
 
-This type keeps all active stream resources together. The controller and unsubscribe function always exist together.
-
-`finalizeQueryStream` sets `streamState` to `undefined`. Then it unsubscribes from the Query cache.
-
-If `finalizeQueryStream` receives an error, the function puts the stream in an error state. Otherwise, the function closes the stream.
-
-A cancelled stream is already terminal. Finalization still removes the Query cache subscription and releases the stream state.
-
-A queued microtask sees the inactive state after finalization and exits.
+A queued microtask does nothing when no pending-query map exists.
 
 ## Query Selection
 
@@ -152,17 +139,17 @@ Query can install its promise after the first cache event.
 
 The next applicable event exposes `event.query.promise`. The integration then adds the query to the pending-query map.
 
-The stream path dehydrates the stored `Query` references directly. Its work is proportional to the selected render-time queries.
+The integration dehydrates the stored `Query` references directly. Its work is proportional to the selected late queries.
 
 A larger Query cache increases the work that direct dehydration of stored `Query` references avoids.
 
-## Stream Filter
+## Late Query Options
 
-The stream path uses the `shouldDehydrateQuery` filter that initial dehydration selected.
+Late queries use the `shouldDehydrateQuery` filter that initial dehydration selected.
 
-The stream path uses the `serializeData` and `shouldRedactErrors` values that initial dehydration selected.
+They also use the `serializeData` and `shouldRedactErrors` values that initial dehydration selected.
 
-The selected filter, serialization function, and error-redaction function stay fixed for the stream lifetime.
+These values stay fixed for the request.
 
 Query Core uses `shouldRedactErrors` for a dehydrated pending promise that later rejects. Existing `state.error` values retain their original value.
 
@@ -170,7 +157,7 @@ Query Core uses `shouldRedactErrors` for a dehydrated pending promise that later
 
 The first eligible event creates the pending-query map. The integration queues one microtask for that map.
 
-More applicable events can occur before the microtask operates. These events enter the same map and the same stream chunk.
+More applicable events can occur before the microtask operates. These events enter the same map and the same batch.
 
 The microtask dehydrates the queries before a timer callback runs.
 
@@ -182,35 +169,31 @@ The core unit test examines array batching directly.
 
 `flushPendingQueries` removes the pending-query map first. Then the function dehydrates the stored queries.
 
-A query that settles after this flush can create a new pending-query map. This map produces a new stream chunk.
+A query that settles after this flush can create a new pending-query map. This map produces a new batch.
 
-`flushPendingQueries` sends one array when one or more queries pass the stream filter.
+`flushPendingQueries` sends one array when one or more queries pass the filter.
 
 ## Render Completion
 
-The integration registers `finishRendering` with `serverSsr.onRenderFinished`. A framework adapter or Router stream transform reports render completion.
+The integration registers a listener with `serverSsr.onRenderFinished`. A framework adapter or Router stream transform reports render completion.
 
-`finishRendering` calls `flushPendingQueries` synchronously and supersedes the scheduled microtask.
+The listener first removes the Query cache subscription. Then it calls `flushPendingQueries` synchronously and supersedes the scheduled microtask.
 
-Then `finishRendering` removes the Query cache subscription. Finally, it closes the Query stream.
-
-If streamed dehydration fails, the integration removes the subscription. Then the integration puts the stream in an error state.
+Router keeps the payload open until this listener completes. Thus, the last batch precedes the Router serialization-end marker.
 
 Request cleanup clears the `QueryClient` after render completion.
 
 Seroval serialization can continue after rendering completes. A transformed streaming response waits for application output and Router serialization.
 
-This streaming path can transport Query output that Seroval produces after render completion.
+Thus, the promise of a pending query can settle after render completion.
 
-Built-in string renderers use the HTML buffered at render completion. Then they release the request resources.
+Built-in string renderers also wait for Router serialization. They add the late scripts to the HTML and then release the request resources.
 
 Transport output depends on filters, first-hash selection, errors, aborts, and lifetime limits.
 
 ## Request Cleanup
 
 Request cleanup sets `cleanedUp` to `true`. Then cleanup removes the Query cache subscription.
-
-Then cleanup closes the Query stream.
 
 Cleanup releases the pending-query map and its unflushed data.
 
@@ -240,21 +223,17 @@ If Router dehydration fails, the error propagates. If cleanup starts first, clea
 
 The client branch first awaits the hydration function that Router already has. Then it restores the initial Query cache synchronously.
 
-It passes the query-only object `{ queries: query.initial }` to Query Core.
+It passes the query-only object `{ queries }` to Query Core.
 
-Then the integration gets the stream reader. Then it schedules the first read.
+Then the integration hydrates the late batches that the browser already has.
 
-Router hydration resolves after reader setup. Stream chunks and transported pending promises continue independently.
+Finally, it replaces the `push` function of the array. Each subsequent script then hydrates its batch synchronously.
 
-If the stream buffer contains the first chunk, chunk hydration can occur before Router resumes. Otherwise, Router can resume before the chunk arrives.
+All these steps occur before Router hydration resolves. Transported pending promises continue independently.
 
-The reader processes one chunk at a time. It wraps each chunk as `{ queries: value }` for `hydrateQueryClient`.
+If the hydration of a late batch fails, the integration writes `Error hydrating queries:` and the error to the console.
 
-The reader starts the next read after it hydrates the current chunk. The reader is the only reader for this stream.
-
-The reader holds the stream lock for the lifetime of the read chain.
-
-If a read or chunk hydration fails, the reader stops. The integration writes `Error reading query stream:` and the error to the console.
+The other batches continue. The same script can contain other Router data, thus the error must not leave the `push` function.
 
 ## Pending Promise Hydration
 
@@ -288,15 +267,19 @@ The redirect path uses the integration handler in place of the previous cache er
 
 ## Error Paths
 
-An error from the Router dehydration function propagates before Query stream creation.
+An error from the Router dehydration function propagates to Router.
 
 An error during initial Query dehydration also propagates to Router. Router request cleanup then clears the request-owned `QueryClient`.
 
-If streamed dehydration fails, the integration puts the stream in an error state. Finalization also removes the Query cache subscription.
+If the dehydration of a late batch fails, the integration writes `Error dehydrating queries:` and the error to the server console.
+
+The integration does not send that batch. The other batches continue. The browser fetches the queries that it did not receive.
+
+If Seroval cannot serialize a late batch, the response fails.
 
 An initial hydration error rejects Router hydration. This category includes an error from initial Router or Query hydration.
 
-After the read chain starts, a stream read error only writes a console error. A chunk hydration error has the same behavior.
+A hydration error in a late batch only writes a console error.
 
 An accepted pending-promise rejection uses Query retry and cache error behavior after Router hydration resolves.
 
@@ -311,12 +294,13 @@ This package owns these resources:
 - The Query cache subscription for the render phase
 - The set of sent query hashes
 - The pending-query map
-- The controller for the server Query stream
+- The `initial` and `late` arrays
 - The cleanup action for the request-owned `QueryClient`.
 
 Router core owns these resources:
 
-- Seroval serialization of streams and promises
+- Seroval serialization of the arrays and promises
+- The scripts that append late batches
 - `ServerSsr` listener dispatch and cleanup idempotence
 - Backpressure, cancellation, and lifetime limits for the transformed stream.
 
@@ -342,29 +326,28 @@ These assumptions keep the lifecycle small. The component that defines each life
 
 The core unit tests cover these behaviors:
 
-- Explicit serialization and filtering for initial and streamed dehydration
-- Explicit deserialization for initial and streamed hydration
+- Explicit serialization and filtering for initial and late dehydration
+- Explicit deserialization for initial and late hydration
 - Default transport of pending queries and their promises
 - Query-only initial cache access
 - Creation and removal of the Query cache subscription
 - Cleanup during asynchronous dehydration
 - Same-turn batching from stored `Query` references
+- The batch that render completion sends
 - A default serializer changed after setup
-- A streamed serialization error
+- An error in one late batch on the server and in the browser
+- An initial hydration error
 - Cleanup during an active render-time query
-- Cleanup after Query stream cancellation
 - Cleanup before dehydration
 - Query cancellation during cleanup
-- Cleanup registration during server SSR attachment.
+- Cleanup registration during server SSR attachment
+- Transport through Router before and after browser hydration
+- Redirect handling.
 
 Additional validation can cover these behaviors:
 
-- Duplicate-hash suppression after transport
 - `shouldRedactErrors`
-- Redirect handling
-- Errors from a detached client stream
 - Cleanup from an HTTP request abort
-- Terminal serialization for built-in string rendering
 - Cleanup that starts inside an initial dehydration callback
 - Reuse of an integrated Router.
 
@@ -386,7 +369,7 @@ The suite examines server-origin values, browser hydration, and client navigatio
 
 It also finds the `slow-async-3` payload before Router emits the `$_TSR.e()` serialization-end marker.
 
-One emitted script with `.next(` contains all three immediate values. Script buffering can combine more than one Seroval operation.
+One emitted script contains all three immediate values. Script buffering can combine more than one Seroval operation.
 
 The script assertion provides serialization-placement evidence. The core unit test provides direct array-batching evidence.
 
@@ -396,9 +379,8 @@ The script assertion provides serialization-placement evidence. The core unit te
 
 Then it compares full-cache filtering with direct query-reference dehydration. The cache sizes are 10, 100, 1,000, and 10,000 queries.
 
-`tests/server-lifecycle.bench.ts` measures six synthetic operations:
+`tests/server-lifecycle.bench.ts` measures five synthetic operations:
 
-- Stream creation and closure
 - Query cache subscription and removal
 - Setup and cleanup before dehydration
 - Setup and dehydration for an empty request
@@ -416,7 +398,7 @@ After a Query Core update, reexamine this document.
 Do the core unit tests from the repository root:
 
 ```sh
-CI=1 NX_DAEMON=false pnpm nx run @tanstack/router-ssr-query-core:test:unit --outputStyle=stream --skipRemoteCache -- tests/index.test.ts
+CI=1 NX_DAEMON=false pnpm nx run @tanstack/router-ssr-query-core:test:unit --outputStyle=stream --skipRemoteCache
 ```
 
 Do the optional GC test with the Nx local cache disabled:

@@ -321,34 +321,12 @@ describe('hydration script ownership', () => {
   })
 
   test.each([
-    {
-      name: 'plain continuation',
-      initial: false,
-      wrap: false,
-      expected: 'value()',
-    },
-    {
-      name: 'initial router value',
-      initial: true,
-      wrap: false,
-      expected: '$_TSR.router=value()',
-    },
-    {
-      name: 'wrapped continuation',
-      initial: false,
-      wrap: true,
-      expected: '$_TSR.p(()=>value())',
-    },
-    {
-      name: 'wrapped initial router value',
-      initial: true,
-      wrap: true,
-      expected: '$_TSR.p(()=>$_TSR.router=value())',
-    },
-  ])('frames $name serialization exactly', ({ initial, wrap, expected }) => {
+    { name: 'plain', wrap: false, expected: 'value()' },
+    { name: 'wrapped', wrap: true, expected: '$_TSR.p(()=>value())' },
+  ])('frames $name serialization exactly', ({ wrap, expected }) => {
     const { scripts, output } = createReadyOutput()
 
-    scripts.pushSerializedSource('value()', initial, wrap)
+    scripts.pushSerializedSource('value()', wrap)
 
     expect(decodeChunks(drainChunks(output))).toBe(
       `<script>${expected};document.currentScript.remove()</script>`,

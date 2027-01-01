@@ -9,6 +9,7 @@ type TestRouter = {
     hydrate?: (dehydrated: any) => unknown | Promise<unknown>
   }
   serverSsr?: {
+    pushDehydrated: <T>(array: Array<T>, item: T) => void
     onRenderFinished: (listener: () => void) => void
     onCleanup: (listener: () => void) => void
   }
@@ -19,11 +20,26 @@ type TestRouter = {
   }
 }
 
+type DehydratedQueries = Array<{
+  queryKey: Array<unknown>
+  promise?: Promise<unknown>
+  state: { data: unknown; status: string }
+}>
+
+function dehydrate(router: TestRouter) {
+  return router.options.dehydrate!() as Promise<{
+    query: { initial: DehydratedQueries; late: Array<DehydratedQueries> }
+  }>
+}
+
 function createServerRouter() {
   const renderFinishedListeners = new Array<() => void>()
   const cleanupListeners = new Array<() => void>()
   let cleanedUp = false
   const serverSsr = {
+    pushDehydrated: <T>(array: Array<T>, item: T) => {
+      array.push(item)
+    },
     onRenderFinished: (listener: () => void) => {
       if (!cleanedUp) {
         renderFinishedListeners.push(listener)
@@ -65,19 +81,6 @@ function createServerRouter() {
   }
 }
 
-async function readStream<T>(stream: ReadableStream<T>): Promise<Array<T>> {
-  const reader = stream.getReader()
-  const chunks = new Array<T>()
-
-  while (true) {
-    const result = await reader.read()
-    if (result.done) {
-      return chunks
-    }
-    chunks.push(result.value)
-  }
-}
-
 function createDeferred<T>() {
   let resolve!: (value: T) => void
   const promise = new Promise<T>((res) => {
@@ -86,20 +89,24 @@ function createDeferred<T>() {
   return { promise, resolve }
 }
 
-function createDehydratedQueryState(data: string) {
+function createDehydratedQuery(data: string) {
   return {
-    data,
-    dataUpdateCount: 1,
-    dataUpdatedAt: 1,
-    error: null,
-    errorUpdateCount: 0,
-    errorUpdatedAt: 0,
-    fetchFailureCount: 0,
-    fetchFailureReason: null,
-    fetchMeta: null,
-    fetchStatus: 'idle' as const,
-    isInvalidated: false,
-    status: 'success' as const,
+    queryHash: JSON.stringify([data]),
+    queryKey: [data],
+    state: {
+      data,
+      dataUpdateCount: 1,
+      dataUpdatedAt: 1,
+      error: null,
+      errorUpdateCount: 0,
+      errorUpdatedAt: 0,
+      fetchFailureCount: 0,
+      fetchFailureReason: null,
+      fetchMeta: null,
+      fetchStatus: 'idle' as const,
+      isInvalidated: false,
+      status: 'success' as const,
+    },
   }
 }
 
@@ -118,7 +125,7 @@ afterEach(() => {
 })
 
 describe('setupCoreRouterSsrQueryIntegration', () => {
-  it('uses custom dehydration options for initial and streamed queries', async () => {
+  it('uses custom dehydration options for initial and late queries', async () => {
     const queryClient = track(
       new QueryClient({
         defaultOptions: {
@@ -142,41 +149,34 @@ describe('setupCoreRouterSsrQueryIntegration', () => {
     queryClient.setQueryData(['include'], 'initial')
     queryClient.setQueryData(['skip'], 'ignored')
 
-    const dehydrated = (await router.options.dehydrate?.()) as {
-      query: {
-        initial?: Array<{
-          queryKey: Array<unknown>
-          state: { data: unknown }
-        }>
-        stream: ReadableStream<
-          Array<{ queryKey: Array<unknown>; state: { data: unknown } }>
-        >
-      }
-    }
+    const dehydrated = await dehydrate(router)
 
     expect(dehydrated.query.initial).toMatchObject([
       { queryKey: ['include'], state: { data: 'initial-serialized' } },
     ])
 
-    const streamedQueriesPromise = readStream(dehydrated.query.stream)
     const includedDeferred = createDeferred<string>()
     const skippedDeferred = createDeferred<string>()
     const included = queryClient.fetchQuery({
-      queryKey: ['streamed'],
+      queryKey: ['late'],
       queryFn: () => includedDeferred.promise,
     })
     const skipped = queryClient.fetchQuery({
-      queryKey: ['skip-streamed'],
+      queryKey: ['skip-late'],
       queryFn: () => skippedDeferred.promise,
     })
 
     includedDeferred.resolve('next')
     skippedDeferred.resolve('ignored')
     await Promise.all([included, skipped])
+    await queryClient.fetchQuery({
+      queryKey: ['skip-alone'],
+      queryFn: () => 'ignored',
+    })
     finishRender()
 
-    expect(await streamedQueriesPromise).toMatchObject([
-      [{ queryKey: ['streamed'], state: { data: 'next-serialized' } }],
+    expect(dehydrated.query.late).toMatchObject([
+      [{ queryKey: ['late'], state: { data: 'next-serialized' } }],
     ])
     triggerCleanup()
   })
@@ -202,51 +202,27 @@ describe('setupCoreRouterSsrQueryIntegration', () => {
     })
     await queryStarted.promise
 
-    const dehydrated = (await router.options.dehydrate?.()) as {
-      query: {
-        initial: Array<{
-          promise?: Promise<unknown>
-          queryKey: Array<unknown>
-          state: { status: string }
-        }>
-        stream: ReadableStream<Array<unknown>>
-      }
-    }
+    const dehydrated = await dehydrate(router)
 
     expect(dehydrated.query.initial).toMatchObject([
       { queryKey: ['pending'], state: { status: 'pending' } },
     ])
     expect(dehydrated.query.initial[0]?.promise).toBeInstanceOf(Promise)
 
-    const streamedQueriesPromise = readStream(dehydrated.query.stream)
     queryData.resolve('data')
     await pendingQuery
     finishRender()
 
-    expect(await streamedQueriesPromise).toEqual([])
+    expect(dehydrated.query.late).toEqual([])
     triggerCleanup()
   })
 
-  it('uses custom hydration options for initial and streamed queries', async () => {
+  it('uses custom hydration options for initial and late queries', async () => {
     const queryClient = track(new QueryClient())
     const router: TestRouter = { isServer: false, options: {} }
-    const stream = new ReadableStream({
-      start(controller) {
-        controller.enqueue([
-          {
-            queryHash: '["streamed"]',
-            queryKey: ['streamed'],
-            state: createDehydratedQueryState('stream'),
-          },
-          {
-            queryHash: '["streamed-batch"]',
-            queryKey: ['streamed-batch'],
-            state: createDehydratedQueryState('batch'),
-          },
-        ])
-        controller.close()
-      },
-    })
+    const late = [
+      [createDehydratedQuery('first'), createDehydratedQuery('second')],
+    ]
 
     setupCoreRouterSsrQueryIntegration({
       router: router as any,
@@ -258,71 +234,25 @@ describe('setupCoreRouterSsrQueryIntegration', () => {
       },
     })
     await router.options.hydrate?.({
-      query: {
-        initial: [
-          {
-            queryHash: '["initial"]',
-            queryKey: ['initial'],
-            state: createDehydratedQueryState('initial'),
-          },
-        ],
-        stream,
-      },
+      query: { initial: [createDehydratedQuery('initial')], late },
     })
-    await Promise.resolve()
-    await Promise.resolve()
 
     expect(queryClient.getQueryData(['initial'])).toBe('initial-hydrated')
-    expect(queryClient.getQueryData(['streamed'])).toBe('stream-hydrated')
-    expect(queryClient.getQueryData(['streamed-batch'])).toBe('batch-hydrated')
-    expect(stream.locked).toBe(false)
+    expect(queryClient.getQueryData(['first'])).toBe('first-hydrated')
+    expect(queryClient.getQueryData(['second'])).toBe('second-hydrated')
+
+    late.push([createDehydratedQuery('third')])
+    expect(queryClient.getQueryData(['third'])).toBe('third-hydrated')
   })
 
-  it('releases a failed query stream reader', async () => {
-    const queryClient = track(new QueryClient())
-    const router: TestRouter = { isServer: false, options: {} }
-    const error = new Error('stream failed')
-    const stream = new ReadableStream<Array<never>>({
-      start(controller) {
-        controller.error(error)
-      },
-    })
-    const consoleError = vi
-      .spyOn(console, 'error')
-      .mockImplementation(() => undefined)
-
-    setupCoreRouterSsrQueryIntegration({
-      router: router as any,
-      queryClient,
-    })
-    await router.options.hydrate?.({ query: { stream } })
-    await vi.waitFor(() => {
-      expect(stream.locked).toBe(false)
-    })
-
-    expect(consoleError).toHaveBeenCalledWith(
-      'Error reading query stream:',
-      error,
-    )
-  })
-
-  it('cancels the query stream when hydration fails', async () => {
+  it('hydrates the other late queries when one batch fails', async () => {
     const queryClient = track(new QueryClient())
     const router: TestRouter = { isServer: false, options: {} }
     const error = new Error('hydration failed')
-    const cancel = vi.fn(() => new Promise<void>(() => {}))
-    const stream = new ReadableStream({
-      start(controller) {
-        controller.enqueue([
-          {
-            queryHash: '["streamed"]',
-            queryKey: ['streamed'],
-            state: createDehydratedQueryState('stream'),
-          },
-        ])
-      },
-      cancel,
-    })
+    const late = [
+      [createDehydratedQuery('fails')],
+      [createDehydratedQuery('early')],
+    ]
     const consoleError = vi
       .spyOn(console, 'error')
       .mockImplementation(() => undefined)
@@ -332,30 +262,31 @@ describe('setupCoreRouterSsrQueryIntegration', () => {
       queryClient,
       hydrateOptions: {
         defaultOptions: {
-          deserializeData: () => {
-            throw error
+          deserializeData: (data) => {
+            if (data === 'fails') {
+              throw error
+            }
+            return data
           },
         },
       },
     })
-    await router.options.hydrate?.({ query: { stream } })
-    await vi.waitFor(() => {
-      expect(cancel).toHaveBeenCalledWith(error)
-      expect(stream.locked).toBe(false)
-    })
+    await router.options.hydrate?.({ query: { initial: [], late } })
+    late.push([createDehydratedQuery('fails')])
+    late.push([createDehydratedQuery('later')])
 
-    expect(consoleError).toHaveBeenCalledWith(
-      'Error reading query stream:',
-      error,
-    )
+    expect(queryClient.getQueryData(['early'])).toBe('early')
+    expect(queryClient.getQueryData(['later'])).toBe('later')
+    expect(consoleError.mock.calls).toEqual([
+      ['Error hydrating queries:', error],
+      ['Error hydrating queries:', error],
+    ])
   })
 
-  it('cancels the query stream when initial hydration fails', async () => {
+  it('rejects when initial hydration fails', async () => {
     const queryClient = track(new QueryClient())
     const router: TestRouter = { isServer: false, options: {} }
     const error = new Error('initial hydration failed')
-    const cancel = vi.fn(() => new Promise<void>(() => {}))
-    const stream = new ReadableStream({ cancel })
 
     setupCoreRouterSsrQueryIntegration({
       router: router as any,
@@ -368,23 +299,12 @@ describe('setupCoreRouterSsrQueryIntegration', () => {
         },
       },
     })
+
     await expect(
       router.options.hydrate?.({
-        query: {
-          initial: [
-            {
-              queryHash: '["initial"]',
-              queryKey: ['initial'],
-              state: createDehydratedQueryState('initial'),
-            },
-          ],
-          stream,
-        },
+        query: { initial: [createDehydratedQuery('initial')], late: [] },
       }),
     ).rejects.toBe(error)
-
-    expect(cancel).toHaveBeenCalledWith(error)
-    expect(stream.locked).toBe(false)
   })
 
   it('subscribes after initial dehydration and releases after rendering', async () => {
@@ -399,14 +319,11 @@ describe('setupCoreRouterSsrQueryIntegration', () => {
     expect(queryClient.getQueryCache().hasListeners()).toBe(false)
 
     attachServerSsr()
-    const dehydrated = (await router.options.dehydrate?.()) as {
-      query: { stream: ReadableStream<Array<unknown>> }
-    }
+    const dehydrated = await dehydrate(router)
     expect(queryClient.getQueryCache().hasListeners()).toBe(true)
 
-    const streamedQueriesPromise = readStream(dehydrated.query.stream)
     finishRender()
-    expect(await streamedQueriesPromise).toEqual([])
+    expect(dehydrated.query.late).toEqual([])
     expect(queryClient.getQueryCache().hasListeners()).toBe(false)
     triggerCleanup()
   })
@@ -446,19 +363,13 @@ describe('setupCoreRouterSsrQueryIntegration', () => {
     })
     attachServerSsr()
 
-    const dehydrated = (await router.options.dehydrate?.()) as {
-      query: {
-        initial: Array<{ queryKey: Array<unknown> }>
-        stream: ReadableStream<Array<unknown>>
-      }
-    }
-    const streamedQueriesPromise = readStream(dehydrated.query.stream)
+    const dehydrated = await dehydrate(router)
     finishRender()
 
     expect(dehydrated.query.initial).toMatchObject([{ queryKey: ['query'] }])
     expect(getAllMutations).not.toHaveBeenCalled()
     expect(shouldDehydrateMutation).not.toHaveBeenCalled()
-    expect(await streamedQueriesPromise).toEqual([])
+    expect(dehydrated.query.late).toEqual([])
     triggerCleanup()
   })
 
@@ -497,15 +408,8 @@ describe('setupCoreRouterSsrQueryIntegration', () => {
       queryClient,
     })
     attachServerSsr()
-    const dehydrated = (await router.options.dehydrate?.()) as {
-      query: {
-        stream: ReadableStream<
-          Array<{ queryHash: string; queryKey: Array<unknown> }>
-        >
-      }
-    }
+    const dehydrated = await dehydrate(router)
     const getAll = vi.spyOn(queryClient.getQueryCache(), 'getAll')
-    const streamedQueriesPromise = readStream(dehydrated.query.stream)
     const firstDeferred = createDeferred<string>()
     const secondDeferred = createDeferred<string>()
     const laterDeferred = createDeferred<string>()
@@ -532,10 +436,37 @@ describe('setupCoreRouterSsrQueryIntegration', () => {
     finishRender()
 
     expect(getAll).not.toHaveBeenCalled()
-    expect(await streamedQueriesPromise).toMatchObject([
+    expect(dehydrated.query.late).toMatchObject([
       [{ queryKey: ['first'] }, { queryKey: ['second'] }],
       [{ queryKey: ['later'] }],
     ])
+    triggerCleanup()
+  })
+
+  it('sends queries that change right before rendering ends', async () => {
+    const queryClient = track(new QueryClient())
+    const { router, attachServerSsr, finishRender, triggerCleanup } =
+      createServerRouter()
+    const deferred = createDeferred<string>()
+
+    setupCoreRouterSsrQueryIntegration({
+      router: router as any,
+      queryClient,
+    })
+    attachServerSsr()
+    const dehydrated = await dehydrate(router)
+    const query = queryClient.fetchQuery({
+      queryKey: ['last'],
+      queryFn: () => deferred.promise,
+    })
+    queryClient.setQueryData(['last'], 'data')
+    finishRender()
+
+    expect(dehydrated.query.late).toMatchObject([
+      [{ queryKey: ['last'], state: { data: 'data' } }],
+    ])
+    deferred.resolve('data')
+    await query
     triggerCleanup()
   })
 
@@ -558,13 +489,7 @@ describe('setupCoreRouterSsrQueryIntegration', () => {
     })
     queryClient.setQueryData(['initial'], 'initial')
 
-    const dehydrated = (await router.options.dehydrate?.()) as {
-      query: {
-        initial: Array<{ state: { data: unknown } }>
-        stream: ReadableStream<Array<{ state: { data: unknown } }>>
-      }
-    }
-    const streamedQueriesPromise = readStream(dehydrated.query.stream)
+    const dehydrated = await dehydrate(router)
     queryClient.setDefaultOptions({
       ...queryClient.getDefaultOptions(),
       dehydrate: {
@@ -573,50 +498,57 @@ describe('setupCoreRouterSsrQueryIntegration', () => {
       },
     })
     await queryClient.fetchQuery({
-      queryKey: ['streamed'],
-      queryFn: () => 'streamed',
+      queryKey: ['late'],
+      queryFn: () => 'late',
     })
     finishRender()
 
     expect(dehydrated.query.initial[0]?.state.data).toBe('initial-current')
-    expect((await streamedQueriesPromise)[0]?.[0]?.state.data).toBe(
-      'streamed-current',
-    )
+    expect(dehydrated.query.late[0]?.[0]?.state.data).toBe('late-current')
     triggerCleanup()
   })
 
-  it('errors and unsubscribes when streamed serialization throws', async () => {
+  it('sends the other late queries when one batch cannot be dehydrated', async () => {
     const queryClient = track(new QueryClient())
     const { router, attachServerSsr, finishRender, triggerCleanup } =
       createServerRouter()
     const error = new Error('serialize failed')
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined)
 
     setupCoreRouterSsrQueryIntegration({
       router: router as any,
       queryClient,
       dehydrateOptions: {
-        serializeData: () => {
-          throw error
+        serializeData: (data) => {
+          if (data === 'fails') {
+            throw error
+          }
+          return data
         },
       },
     })
     attachServerSsr()
-    const dehydrated = (await router.options.dehydrate?.()) as {
-      query: { stream: ReadableStream<Array<unknown>> }
+    const dehydrated = await dehydrate(router)
+    for (const data of ['fails', 'later', 'fails']) {
+      await queryClient.fetchQuery({
+        queryKey: [data],
+        queryFn: () => data,
+        staleTime: 0,
+      })
     }
-    const streamedQueriesPromise = readStream(dehydrated.query.stream)
-    await queryClient.fetchQuery({
-      queryKey: ['throws'],
-      queryFn: () => 'data',
-    })
     finishRender()
 
-    await expect(streamedQueriesPromise).rejects.toBe(error)
+    expect(dehydrated.query.late).toMatchObject([[{ queryKey: ['later'] }]])
+    expect(consoleError.mock.calls).toEqual([
+      ['Error dehydrating queries:', error],
+    ])
     expect(queryClient.getQueryCache().hasListeners()).toBe(false)
     triggerCleanup()
   })
 
-  it('closes the stream and aborts an in-flight render query on cleanup', async () => {
+  it('aborts an in-flight render query on cleanup', async () => {
     const queryClient = track(new QueryClient())
     const { router, attachServerSsr, triggerCleanup } = createServerRouter()
     const queryStarted = createDeferred<void>()
@@ -627,10 +559,7 @@ describe('setupCoreRouterSsrQueryIntegration', () => {
       queryClient,
     })
     attachServerSsr()
-    const dehydrated = (await router.options.dehydrate?.()) as {
-      query: { stream: ReadableStream<Array<unknown>> }
-    }
-    const streamedQueriesPromise = readStream(dehydrated.query.stream)
+    const dehydrated = await dehydrate(router)
     const query = queryClient.fetchQuery({
       queryKey: ['in-flight'],
       queryFn: ({ signal }) =>
@@ -644,32 +573,14 @@ describe('setupCoreRouterSsrQueryIntegration', () => {
     })
     query.catch(() => {})
     await queryStarted.promise
+    queryClient.setQueryData(['in-flight'], 'partial')
     triggerCleanup()
+    await Promise.resolve()
 
-    expect(await streamedQueriesPromise).toEqual([])
+    expect(dehydrated.query.late).toEqual([])
     expect(queryClient.getQueryCache().getAll()).toEqual([])
     expect(queryClient.getQueryCache().hasListeners()).toBe(false)
     expect(aborted).toBe(true)
-  })
-
-  it('clears the QueryClient when the stream is already cancelled', async () => {
-    const queryClient = track(new QueryClient())
-    const { router, attachServerSsr, triggerCleanup } = createServerRouter()
-
-    setupCoreRouterSsrQueryIntegration({
-      router: router as any,
-      queryClient,
-    })
-    attachServerSsr()
-    queryClient.setQueryData(['cancelled-stream'], 'data')
-    const dehydrated = (await router.options.dehydrate?.()) as {
-      query: { stream: ReadableStream<Array<unknown>> }
-    }
-    await dehydrated.query.stream.cancel()
-
-    expect(() => triggerCleanup()).not.toThrow()
-    expect(queryClient.getQueryCache().getAll()).toEqual([])
-    expect(queryClient.getQueryCache().hasListeners()).toBe(false)
   })
 })
 
@@ -760,12 +671,8 @@ describe.runIf(gcTestsEnabled)('SSR memory', () => {
     })
     fixture.attachServerSsr()
     queryClient.setQueryData(['data'], 'value')
-    const dehydrated = (await fixture.router.options.dehydrate?.()) as {
-      query: { stream: ReadableStream<Array<unknown>> }
-    }
-    const streamedQueriesPromise = readStream(dehydrated.query.stream)
+    await dehydrate(fixture.router)
     fixture.finishRender()
-    await streamedQueriesPromise
 
     const queryClientRef = new WeakRef(queryClient)
     const routerRef = new WeakRef(fixture.router)

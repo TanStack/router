@@ -81,6 +81,18 @@ without a request handler retain their own request's bot-aware default.
 the transport or wait for unrelated hydration data. Both render modes use
 the same ordering, serialization and cleanup rules.
 
+### Pushed items
+
+`serverSsr.pushDehydrated(array, item)` adds an item to an array of the router state while the application renders.
+Its hydration source calls `push` on that array in the browser.
+The item uses the cross-references of the router state, so both can contain the same objects and promises.
+An item that arrives before Seroval has serialized the array becomes part of the router state.
+
+Serialization is complete when the router state and all pushed items have settled.
+If `onRenderFinished` listeners exist when Seroval starts, serialization also stays open until they have run.
+These listeners can still push items.
+Items that arrive after serialization is complete do not change the response.
+
 ## Initial hydration tags
 
 The hydration state counts each retained source when the source arrives.
@@ -580,7 +592,7 @@ It also stops the reader pump that Router's SSR RawStream bridge creates.
 It clears the request router's `router.ssr` and `router.serverSsr` slots.
 
 Cleanup listeners receive one boolean, `settled`.
-It is true when every value the router dehydrated has settled.
+It is true when serialization is complete.
 Rejected hydration output, including a backlog failure, stops serialization without marking deferred values as settled.
 Router aborts the request's route-match controllers only when `settled` is false, because only then can loader work still be pending.
 

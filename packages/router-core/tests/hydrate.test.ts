@@ -743,6 +743,53 @@ describe('hydrate', () => {
     expect(clientLoader).not.toHaveBeenCalled()
   })
 
+  it('round-trips pushed items in order around an adapted one', async () => {
+    const adapter = createSerializationAdapter({
+      key: 'custom-error',
+      test: (value: unknown): value is Error => value instanceof Error,
+      toSerializable: (error: Error) => error.message,
+      fromSerializable: (message: string) => new Error(message),
+    })
+    const options = {
+      routeTree: new BaseRootRoute({}),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    }
+
+    const items: Array<any> = []
+    const serverRouter = createTestRouter({
+      ...options,
+      isServer: true,
+      dehydrate: () => {
+        const serverSsr = serverRouter.serverSsr!
+        serverSsr.onRenderFinished(() => {
+          serverSsr.pushDehydrated(items, 'first')
+          serverSsr.pushDehydrated(items, new Error('adapted'))
+          serverSsr.pushDehydrated(items, 'last')
+        })
+        return { items }
+      },
+    })
+    serverRouter.options.serializationAdapters = [adapter]
+    mockWindow.$_TSR = await dehydrateToBootstrap(
+      serverRouter,
+      testManifest,
+      () => serverRouter.serverSsr!.setRenderFinished(),
+    )
+
+    const hydrated = vi.fn()
+    const clientRouter = createTestRouter({
+      ...options,
+      isServer: false,
+      hydrate: hydrated,
+    })
+    clientRouter.options.serializationAdapters = [adapter]
+    await hydrate(clientRouter)
+
+    expect(hydrated).toHaveBeenCalledExactlyOnceWith({
+      items: ['first', new Error('adapted'), 'last'],
+    })
+  })
+
   it('logs and swallows a notFound thrown by a hydrated route head', async () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     mockHead.mockImplementation(() => {
