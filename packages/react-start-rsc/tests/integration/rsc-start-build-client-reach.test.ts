@@ -72,10 +72,10 @@ export function Calls() {
   )
 }
 `,
-  'src/reach/booted.ts': `import { createServerFn } from '@tanstack/react-start'
+  'src/reach/booted-fn.ts': `import { createServerFn } from '@tanstack/react-start'
 export const booted = createServerFn({ method: 'GET' }).handler(() => 'MARK_BOOTED')
 `,
-  'src/reach/boot.ts': `import { booted } from './booted'
+  'src/reach/boot.ts': `import { booted } from './booted-fn'
 export function boot() { return 1 }
 if (typeof window !== 'undefined') { Object.assign(window, { callBooted: () => booted() }) }
 `,
@@ -126,12 +126,12 @@ hydrateRoot(document, <StartClient />)
 import { label } from 'dev-only-adapter'
 export const guardedDebug = createServerFn().handler(() => label)
 `,
-  'src/guarded/ping.ts': `import { createServerFn } from '@tanstack/react-start'
+  'src/guarded/ping-fn.ts': `import { createServerFn } from '@tanstack/react-start'
 export const ping = createServerFn({ method: 'GET' }).handler(() => 'MARK_PING')
 `,
   'src/guarded/Ping.tsx': `'use client'
 import { useState } from 'react'
-import { ping } from './ping'
+import { ping } from './ping-fn'
 if (process.env.NODE_ENV === 'development') {
   void import('./debug').then(({ guardedDebug }) => Object.assign(window, { guardedDebug }))
 }
@@ -143,7 +143,7 @@ export function Ping() {
   'src/guarded/NotedPing.tsx': `"use strict" /* generated module */;
 'use client'
 import { useState } from 'react'
-import { ping } from './ping'
+import { ping } from './ping-fn'
 if (process.env.NODE_ENV === 'development') {
   void import('./debug').then(({ guardedDebug }) => Object.assign(window, { guardedDebug }))
 }
