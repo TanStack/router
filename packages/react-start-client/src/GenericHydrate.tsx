@@ -98,6 +98,10 @@ function useHydrationGate(props: InternalHydrateProps) {
   })
   const gateRef = React.useRef<HydrationGateRecord | undefined>(undefined)
   const markerElementRef = React.useRef<HTMLDivElement | null>(null)
+  // Kept on the component so the server HTML survives an effect disconnect
+  // (a hidden Activity boundary) that releases the gate and drops the
+  // shared fallback HTML before the boundary renders again.
+  const serverHtmlRef = React.useRef<string | undefined>(undefined)
   const shouldPreserveServerHTMLRef = React.useRef<boolean | undefined>(
     undefined,
   )
@@ -147,6 +151,7 @@ function useHydrationGate(props: InternalHydrateProps) {
         ) {
           element.replaceChildren()
         }
+        if (element.innerHTML) serverHtmlRef.current ??= element.innerHTML
         saveFallbackHtml(id, element)
       }
     },
@@ -161,6 +166,9 @@ function useHydrationGate(props: InternalHydrateProps) {
     // Releasing drops the fallback HTML, and React 18 doesn't rerun the
     // marker ref on reconnect.
     if (markerElementRef.current) {
+      if (markerElementRef.current.innerHTML) {
+        serverHtmlRef.current ??= markerElementRef.current.innerHTML
+      }
       saveFallbackHtml(gate.id, markerElementRef.current)
     }
     return () => {
@@ -337,6 +345,7 @@ function useHydrationGate(props: InternalHydrateProps) {
     hydrateStrategy,
     markerHydrateType,
     prefetchError,
+    serverHtmlRef,
     shouldPreserveServerHTML: shouldPreserveServerHTMLRef.current,
   }
 }
@@ -383,13 +392,14 @@ export function GenericHydrate(props: HydrateProps): React.JSX.Element {
     markerElementRef,
     markerRef,
     prefetchError,
+    serverHtmlRef,
     shouldPreserveServerHTML,
   } = useHydrationGate(internalProps)
   if (prefetchError) throw prefetchError
 
   const fallback = shouldPreserveServerHTML
     ? (() => {
-        const html = getFallbackHtml(gate.id)
+        const html = serverHtmlRef.current ?? getFallbackHtml(gate.id)
         return html ? (
           <div
             style={{ display: 'contents' }}
