@@ -512,7 +512,9 @@ export const Page = ({ shape }: Props) => <div title="é">{getSecret(shape)}</di
     column: original.split('\n')[2]!.indexOf("'./secret.server'") + 1,
   }
 
-  async function createProvider(): Promise<TransformResultProvider> {
+  async function createProvider(
+    map: Partial<SourceMapLike> = {},
+  ): Promise<TransformResultProvider> {
     const output = await transformWithOxc(original, file, {
       jsx: 'preserve',
       sourcemap: true,
@@ -525,6 +527,7 @@ export const Page = ({ shape }: Props) => <div title="é">{getSecret(shape)}</di
         sourceRoot: '/root/',
         sources: ['src/page.tsx'],
         sourcesContent: [original],
+        ...map,
       },
       originalCode: undefined,
       filename: file,
@@ -563,6 +566,22 @@ export const Page = ({ shape }: Props) => <div title="é">{getSecret(shape)}</di
         '/root',
       ),
     ).toEqual(usage)
+  })
+
+  test('a source without a name is the importer', async () => {
+    const provider = await createProvider({
+      sourceRoot: undefined,
+      sources: [null],
+    })
+    expect(
+      await findImportStatementLocationFromTransformed(
+        provider,
+        file,
+        './secret.server',
+        new ImportLocCache(),
+        findSpecifier(),
+      ),
+    ).toEqual(importLocation)
   })
 
   test('trace steps that import a specifier get the original import line', async () => {
