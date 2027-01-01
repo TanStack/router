@@ -1,5 +1,18 @@
 # @tanstack/react-start-server
 
+## 2.0.0-next.0
+
+### Major Changes
+
+- [#9507](https://github.com/TanStack/router/pull/9507) [`35bb219`](https://github.com/TanStack/router/commit/35bb219ad7a6d797a003a60d62960834d44e7f58) - TanStack Router and TanStack Start v2.
+
+### Patch Changes
+
+- Updated dependencies [[`778eaf0`](https://github.com/TanStack/router/commit/778eaf0d0d1e4021cb1e270679f150ec0144ca39), [`bc968cd`](https://github.com/TanStack/router/commit/bc968cd060f5dc3239db11be523bbcb1c1078ce8), [`ec91b8b`](https://github.com/TanStack/router/commit/ec91b8b2d62653a589882ce300582c8d967ac2f3), [`4de16eb`](https://github.com/TanStack/router/commit/4de16ebc94e56efe18de6564181f503bcdb27698), [`35bb219`](https://github.com/TanStack/router/commit/35bb219ad7a6d797a003a60d62960834d44e7f58), [`572cb8e`](https://github.com/TanStack/router/commit/572cb8e9e21ce9300aa94124b5f2860899baa796)]:
+  - @tanstack/router-core@2.0.0-next.0
+  - @tanstack/react-router@2.0.0-next.0
+  - @tanstack/start-server-core@2.0.0-next.0
+
 ## 1.167.55
 
 ### Patch Changes

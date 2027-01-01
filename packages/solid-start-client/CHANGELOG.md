@@ -1,5 +1,18 @@
 # @tanstack/solid-start-client
 
+## 2.0.0-next.0
+
+### Major Changes
+
+- [#9507](https://github.com/TanStack/router/pull/9507) [`35bb219`](https://github.com/TanStack/router/commit/35bb219ad7a6d797a003a60d62960834d44e7f58) - TanStack Router and TanStack Start v2.
+
+### Patch Changes
+
+- Updated dependencies [[`778eaf0`](https://github.com/TanStack/router/commit/778eaf0d0d1e4021cb1e270679f150ec0144ca39), [`bc968cd`](https://github.com/TanStack/router/commit/bc968cd060f5dc3239db11be523bbcb1c1078ce8), [`4de16eb`](https://github.com/TanStack/router/commit/4de16ebc94e56efe18de6564181f503bcdb27698), [`35bb219`](https://github.com/TanStack/router/commit/35bb219ad7a6d797a003a60d62960834d44e7f58), [`757fd71`](https://github.com/TanStack/router/commit/757fd717dc77e467e8cf173d14bff634df88816b), [`572cb8e`](https://github.com/TanStack/router/commit/572cb8e9e21ce9300aa94124b5f2860899baa796)]:
+  - @tanstack/router-core@2.0.0-next.0
+  - @tanstack/solid-router@2.0.0-next.0
+  - @tanstack/start-client-core@2.0.0-next.0
+
 ## 1.168.45
 
 ### Patch Changes

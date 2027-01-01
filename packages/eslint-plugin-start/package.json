@@ -1,6 +1,6 @@
 {
   "name": "@tanstack/eslint-plugin-start",
-  "version": "0.1.1",
+  "version": "0.2.0-next.0",
   "description": "ESLint plugin for TanStack Start",
   "author": "TanStack",
   "license": "MIT",

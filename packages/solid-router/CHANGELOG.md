@@ -1,5 +1,21 @@
 # @tanstack/solid-router
 
+## 2.0.0-next.0
+
+### Major Changes
+
+- [#9507](https://github.com/TanStack/router/pull/9507) [`35bb219`](https://github.com/TanStack/router/commit/35bb219ad7a6d797a003a60d62960834d44e7f58) - TanStack Router and TanStack Start v2.
+
+### Patch Changes
+
+- [#9500](https://github.com/TanStack/router/pull/9500) [`bc968cd`](https://github.com/TanStack/router/commit/bc968cd060f5dc3239db11be523bbcb1c1078ce8) - With `ssr.nonce`, CSS that a route imports now also loads on client-side navigation when the page's Content Security Policy only allows styles with the nonce. Before, the browser blocked the file and the page showed an error. The optional `@rsbuild/core` peer is now `^2.1.2`, the first version whose Rspack has `import.meta.rspackNonce`.
+
+- [#9456](https://github.com/TanStack/router/pull/9456) [`757fd71`](https://github.com/TanStack/router/commit/757fd717dc77e467e8cf173d14bff634df88816b) - Update `Await` when its promise changes, for example after `router.invalidate()`. Before, it kept showing the old result.
+
+- Updated dependencies [[`778eaf0`](https://github.com/TanStack/router/commit/778eaf0d0d1e4021cb1e270679f150ec0144ca39), [`4de16eb`](https://github.com/TanStack/router/commit/4de16ebc94e56efe18de6564181f503bcdb27698), [`35bb219`](https://github.com/TanStack/router/commit/35bb219ad7a6d797a003a60d62960834d44e7f58), [`572cb8e`](https://github.com/TanStack/router/commit/572cb8e9e21ce9300aa94124b5f2860899baa796)]:
+  - @tanstack/router-core@2.0.0-next.0
+  - @tanstack/history@2.0.0-next.0
+
 ## 1.171.1
 
 ### Patch Changes

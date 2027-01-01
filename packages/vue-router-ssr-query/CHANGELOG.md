@@ -1,5 +1,17 @@
 # @tanstack/vue-router-ssr-query
 
+## 2.0.0-next.0
+
+### Major Changes
+
+- [#9507](https://github.com/TanStack/router/pull/9507) [`35bb219`](https://github.com/TanStack/router/commit/35bb219ad7a6d797a003a60d62960834d44e7f58) - TanStack Router and TanStack Start v2.
+
+### Patch Changes
+
+- Updated dependencies [[`35bb219`](https://github.com/TanStack/router/commit/35bb219ad7a6d797a003a60d62960834d44e7f58)]:
+  - @tanstack/router-ssr-query-core@2.0.0-next.0
+  - @tanstack/vue-router@2.0.0-next.0
+
 ## 1.167.4
 
 ### Patch Changes

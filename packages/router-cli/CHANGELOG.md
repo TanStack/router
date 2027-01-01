@@ -1,5 +1,16 @@
 # @tanstack/router-cli
 
+## 2.0.0-next.0
+
+### Major Changes
+
+- [#9507](https://github.com/TanStack/router/pull/9507) [`35bb219`](https://github.com/TanStack/router/commit/35bb219ad7a6d797a003a60d62960834d44e7f58) - TanStack Router and TanStack Start v2.
+
+### Patch Changes
+
+- Updated dependencies [[`35bb219`](https://github.com/TanStack/router/commit/35bb219ad7a6d797a003a60d62960834d44e7f58)]:
+  - @tanstack/router-generator@2.0.0-next.0
+
 ## 1.168.4
 
 ### Patch Changes
