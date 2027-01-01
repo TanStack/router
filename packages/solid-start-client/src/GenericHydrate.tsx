@@ -9,6 +9,7 @@ import {
   hydrateWhenAttribute,
 } from '@tanstack/start-client-core/hydration/constants'
 import {
+  createDeferred,
   createResolvedGate,
   getFallbackHtml,
   getOrCreateGate,
@@ -69,6 +70,47 @@ function shouldDeferHydration(strategy: HydrationStrategy) {
   return strategy._d ? strategy._d() : strategy._t !== 'load'
 }
 
+type Markers = Record<string, Array<Element> | undefined>
+type Boundary = {
+  /** Only set while the children replace the server HTML with these markers. */
+  swap?: ReturnType<typeof createDeferred> & { serverMarkers: Markers }
+}
+
+/**
+ * Nested boundaries keep showing their server HTML until their code is loaded.
+ * They get it when the outer boundary has mounted.
+ */
+const OuterContext = Solid.createContext<Boundary>({})
+
+/** The outermost split boundaries in `root` by `h`, in document order. */
+function getNestedMarkers(root: Element) {
+  const markers: Markers = {}
+  let last: Element | undefined
+  root.querySelectorAll(`[${hydrateIdAttribute}*=":"]`).forEach((marker) => {
+    if (!last?.contains(marker)) {
+      last = marker
+      const h = marker.getAttribute(hydrateIdAttribute)!.split(':')[0]!
+      ;(markers[h] ??= []).push(marker)
+    }
+  })
+  return markers
+}
+
+/**
+ * Only the order tells which server HTML belongs to which boundary. So nothing
+ * moves if some are missing, e.g. because a nested Suspense is still pending.
+ */
+function moveServerHTML(from: Markers, to: Markers) {
+  for (const h in to) {
+    const sources = from[h]
+    if (sources?.length === to[h]!.length) {
+      to[h]!.forEach((marker, index) => {
+        marker.replaceChildren(...sources[index]!.childNodes)
+      })
+    }
+  }
+}
+
 /* @__NO_SIDE_EFFECTS__ */
 function HydratedBoundary(props: {
   onHydrated?: () => void
@@ -80,8 +122,8 @@ function HydratedBoundary(props: {
   Solid.onMount(() => {
     if (didHydrate) return
     didHydrate = true
-    props.onHydrated?.()
     props.onStrategyHydrated()
+    props.onHydrated?.()
   })
 
   return props.children
@@ -103,11 +145,14 @@ export function GenericHydrate(props: InternalHydrateProps) {
   const prefetchStrategy = () => props.prefetch
   const hydrated = useHydrated()
   const uniqueId = Solid.createUniqueId()
-  const id = props.h ? `${props.h}${uniqueId}` : uniqueId
+  const id = props.h ? `${props.h}:${uniqueId}` : uniqueId
   const initialHydrateType = initialHydrateStrategy._t!
-  const shouldPreserveServerHTML =
+  const boundary: Boundary = {}
+  const outer = Solid.useContext(OuterContext)
+  const outerSwap = outer.swap?.serverMarkers[props.h!] && outer.swap
+  let shouldPreserveServerHTML =
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    (isServer ?? typeof window === 'undefined') || !hydrated()
+    (isServer ?? typeof window === 'undefined') || !hydrated() || !!outerSwap
   const shouldDeferInitialHydration =
     !hydrated() && shouldDeferHydration(initialHydrateStrategy)
   const gate: HydrationGateRecord =
@@ -118,7 +163,9 @@ export function GenericHydrate(props: InternalHydrateProps) {
   const [ready, setReady] = Solid.createSignal(
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
     (isServer ?? typeof window === 'undefined') ||
-      (!shouldDeferInitialHydration && initialHydrateType !== 'never'),
+      (!shouldDeferInitialHydration &&
+        !outerSwap &&
+        initialHydrateType !== 'never'),
   )
   const [prefetchError, setPrefetchError] = Solid.createSignal<unknown>()
   const controller: PrefetchController = {
@@ -139,6 +186,7 @@ export function GenericHydrate(props: InternalHydrateProps) {
       !shouldDeferHydration(initialHydrateStrategy))
   ) {
     gate.resolve()
+    void props.p?.()
   }
 
   const onHydrate = (listener: () => void) => {
@@ -188,7 +236,7 @@ export function GenericHydrate(props: InternalHydrateProps) {
     gate.when = currentHydrateType
     if (markerElement) {
       resolveDynamicMarker(markerElement, currentHydrateStrategy)
-      saveFallbackHtml(id, markerElement)
+      if (!outerSwap) saveFallbackHtml(id, markerElement)
     }
 
     if (
@@ -249,18 +297,39 @@ export function GenericHydrate(props: InternalHydrateProps) {
         !shouldDeferHydration(currentHydrateStrategy))
     ) {
       gate.resolve()
-      setReady(true)
     }
 
     const cleanups: Array<() => void> = []
     let removeResolveListener = () => {}
     let disposed = false
 
-    const resolveBoundary = () => {
+    const resolveBoundary = async () => {
+      if (outerSwap) {
+        await outerSwap.promise
+        if (markerElement!.firstChild) {
+          saveFallbackHtml(id, markerElement!)
+        } else {
+          // It didn't get any, so it renders like on a client-only mount.
+          shouldPreserveServerHTML = false
+          markerElement!.setAttribute(hydrateWhenAttribute, 'load')
+          setReady(true)
+        }
+      }
       // The server HTML stays until the children can replace it.
-      void Promise.resolve(props.p?.())
-        .then(getPress)
-        .then(() => setReady(true))
+      await props.p?.()
+      await getPress()
+      if (ready()) {
+        return
+      }
+      boundary.swap = {
+        ...createDeferred(),
+        serverMarkers: getNestedMarkers(markerElement!),
+      }
+      if (outerSwap) {
+        // Solid doesn't know the nodes that came from the outer boundary.
+        markerElement!.replaceChildren()
+      }
+      setReady(true)
     }
 
     const cleanup = () => {
@@ -291,7 +360,7 @@ export function GenericHydrate(props: InternalHydrateProps) {
 
     removeResolveListener = onGateResolve(gate, () => {
       cleanup()
-      resolveBoundary()
+      void resolveBoundary()
     })
 
     if (
@@ -299,7 +368,6 @@ export function GenericHydrate(props: InternalHydrateProps) {
       !shouldDeferInitialHydration ||
       currentHydrateType === 'never'
     ) {
-      if (gate.resolved) resolveBoundary()
       return
     }
 
@@ -372,14 +440,27 @@ export function GenericHydrate(props: InternalHydrateProps) {
       ) : (
         <Solid.Suspense fallback={fallback()}>
           <Solid.Show when={ready()} fallback={fallback()}>
-            <HydratedBoundary
-              onHydrated={props.onHydrated}
-              onStrategyHydrated={() =>
-                markerElement?.removeAttribute(hydrateWhenAttribute)
-              }
+            <OuterContext.Provider
+              value={shouldPreserveServerHTML ? boundary : outer}
             >
-              {props.children}
-            </HydratedBoundary>
+              <HydratedBoundary
+                onHydrated={props.onHydrated}
+                onStrategyHydrated={() => {
+                  markerElement?.removeAttribute(hydrateWhenAttribute)
+                  const swap = boundary.swap
+                  if (swap) {
+                    moveServerHTML(
+                      swap.serverMarkers,
+                      getNestedMarkers(markerElement!),
+                    )
+                    boundary.swap = undefined
+                    swap.resolve()
+                  }
+                }}
+              >
+                {props.children}
+              </HydratedBoundary>
+            </OuterContext.Provider>
           </Solid.Show>
         </Solid.Suspense>
       )}
