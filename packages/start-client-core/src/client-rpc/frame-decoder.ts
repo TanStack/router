@@ -246,9 +246,12 @@ export function createFrameDecoder(input: ReadableStream<Uint8Array>) {
               payload = empty
               continue
             }
-            // A small view would pin its whole network buffer; copy those.
+            // Consumers own their chunks and may transfer them, so copy what the
+            // decoder still uses: the rest of the network buffer, or `empty`.
+            // A small view would also pin its whole network buffer.
             const chunk =
-              payload.byteLength * 4 < payload.buffer.byteLength
+              payload.buffer === inputChunk.buffer ||
+              payload.byteLength * 4 <= payload.buffer.byteLength
                 ? payload.slice()
                 : payload
             payload = empty

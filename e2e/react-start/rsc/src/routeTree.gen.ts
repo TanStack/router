@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as RscAsyncBundleRouteImport } from './routes/rsc-async-bundle'
 import { Route as RscBasicRouteImport } from './routes/rsc-basic'
 import { Route as RscBundleRouteImport } from './routes/rsc-bundle'
+import { Route as RscByteStreamRouteImport } from './routes/rsc-byte-stream'
 import { Route as RscCachingRouteImport } from './routes/rsc-caching'
 import { Route as RscClientPreloadRouteImport } from './routes/rsc-client-preload'
 import { Route as RscComponentSlotRouteImport } from './routes/rsc-component-slot'
@@ -76,6 +77,11 @@ const RscBasicRoute = RscBasicRouteImport.update({
 const RscBundleRoute = RscBundleRouteImport.update({
   id: '/rsc-bundle',
   path: '/rsc-bundle',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RscByteStreamRoute = RscByteStreamRouteImport.update({
+  id: '/rsc-byte-stream',
+  path: '/rsc-byte-stream',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RscCachingRoute = RscCachingRouteImport.update({
@@ -304,6 +310,7 @@ export interface FileRoutesByFullPath {
   '/rsc-async-bundle': typeof RscAsyncBundleRoute
   '/rsc-basic': typeof RscBasicRoute
   '/rsc-bundle': typeof RscBundleRoute
+  '/rsc-byte-stream': typeof RscByteStreamRoute
   '/rsc-caching': typeof RscCachingRoute
   '/rsc-client-preload': typeof RscClientPreloadRoute
   '/rsc-component-slot': typeof RscComponentSlotRoute
@@ -354,6 +361,7 @@ export interface FileRoutesByTo {
   '/rsc-async-bundle': typeof RscAsyncBundleRoute
   '/rsc-basic': typeof RscBasicRoute
   '/rsc-bundle': typeof RscBundleRoute
+  '/rsc-byte-stream': typeof RscByteStreamRoute
   '/rsc-caching': typeof RscCachingRoute
   '/rsc-client-preload': typeof RscClientPreloadRoute
   '/rsc-component-slot': typeof RscComponentSlotRoute
@@ -405,6 +413,7 @@ export interface FileRoutesById {
   '/rsc-async-bundle': typeof RscAsyncBundleRoute
   '/rsc-basic': typeof RscBasicRoute
   '/rsc-bundle': typeof RscBundleRoute
+  '/rsc-byte-stream': typeof RscByteStreamRoute
   '/rsc-caching': typeof RscCachingRoute
   '/rsc-client-preload': typeof RscClientPreloadRoute
   '/rsc-component-slot': typeof RscComponentSlotRoute
@@ -457,6 +466,7 @@ export interface FileRouteTypes {
     | '/rsc-async-bundle'
     | '/rsc-basic'
     | '/rsc-bundle'
+    | '/rsc-byte-stream'
     | '/rsc-caching'
     | '/rsc-client-preload'
     | '/rsc-component-slot'
@@ -507,6 +517,7 @@ export interface FileRouteTypes {
     | '/rsc-async-bundle'
     | '/rsc-basic'
     | '/rsc-bundle'
+    | '/rsc-byte-stream'
     | '/rsc-caching'
     | '/rsc-client-preload'
     | '/rsc-component-slot'
@@ -557,6 +568,7 @@ export interface FileRouteTypes {
     | '/rsc-async-bundle'
     | '/rsc-basic'
     | '/rsc-bundle'
+    | '/rsc-byte-stream'
     | '/rsc-caching'
     | '/rsc-client-preload'
     | '/rsc-component-slot'
@@ -608,6 +620,7 @@ export interface RootRouteChildren {
   RscAsyncBundleRoute: typeof RscAsyncBundleRoute
   RscBasicRoute: typeof RscBasicRoute
   RscBundleRoute: typeof RscBundleRoute
+  RscByteStreamRoute: typeof RscByteStreamRoute
   RscCachingRoute: typeof RscCachingRoute
   RscClientPreloadRoute: typeof RscClientPreloadRoute
   RscComponentSlotRoute: typeof RscComponentSlotRoute
@@ -682,6 +695,13 @@ declare module '@tanstack/react-router' {
       path: '/rsc-bundle'
       fullPath: '/rsc-bundle'
       preLoaderRoute: typeof RscBundleRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rsc-byte-stream': {
+      id: '/rsc-byte-stream'
+      path: '/rsc-byte-stream'
+      fullPath: '/rsc-byte-stream'
+      preLoaderRoute: typeof RscByteStreamRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/rsc-caching': {
@@ -1000,6 +1020,7 @@ const rootRouteChildren: RootRouteChildren = {
   RscAsyncBundleRoute: RscAsyncBundleRoute,
   RscBasicRoute: RscBasicRoute,
   RscBundleRoute: RscBundleRoute,
+  RscByteStreamRoute: RscByteStreamRoute,
   RscCachingRoute: RscCachingRoute,
   RscClientPreloadRoute: RscClientPreloadRoute,
   RscComponentSlotRoute: RscComponentSlotRoute,
