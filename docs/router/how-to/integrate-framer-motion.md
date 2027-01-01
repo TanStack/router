@@ -107,26 +107,23 @@ export function AnimatedRoute({
 }
 ```
 
-### Step 2: Set Up Route Animation Container
+### Step 2: Create an Animated Outlet
+
+> **Experimental:** `useOutlet` is experimental and subject to change.
+
+`<AnimatePresence>` keeps a page on screen until its `exit` animation ends. An `<Outlet />` cannot do that: it always renders the current page, so the page before would be gone at once. [`useOutlet`](../api/router/useOutletHook.md) returns the page as an element with a `key`, which still renders the same page while it animates out:
 
 ```tsx
-// src/components/route-animation-container.tsx
-import { useRouter } from '@tanstack/react-router'
+// src/components/animated-outlet.tsx
+import { useOutlet } from '@tanstack/react-router'
 import { AnimatePresence } from 'framer-motion'
-import { ReactNode } from 'react'
 
-interface RouteAnimationContainerProps {
-  children: ReactNode
-}
-
-export function RouteAnimationContainer({
-  children,
-}: RouteAnimationContainerProps) {
-  const router = useRouter()
+export function AnimatedOutlet() {
+  const outlet = useOutlet()
 
   return (
     <AnimatePresence mode="wait" initial={false}>
-      <div key={router.state.location.pathname}>{children}</div>
+      {outlet}
     </AnimatePresence>
   )
 }
@@ -136,16 +133,14 @@ export function RouteAnimationContainer({
 
 ```tsx
 // src/routes/__root.tsx
-import { createRootRoute, Outlet } from '@tanstack/react-router'
-import { TanStackRouterDevtools } from '@tanstack/router-devtools'
-import { RouteAnimationContainer } from '@/components/route-animation-container'
+import { createRootRoute } from '@tanstack/react-router'
+import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
+import { AnimatedOutlet } from '@/components/animated-outlet'
 
 export const Route = createRootRoute({
   component: () => (
     <>
-      <RouteAnimationContainer>
-        <Outlet />
-      </RouteAnimationContainer>
+      <AnimatedOutlet />
       <TanStackRouterDevtools />
     </>
   ),
@@ -668,12 +663,22 @@ function PostsPage() {
 
 **Solutions:**
 
-1. **Ensure proper key for AnimatePresence:**
+1. **Animate the element of `useOutlet`, not `<Outlet />`:**
 
    ```tsx
+   const outlet = useOutlet()
+
+   // ❌ Shows the next page while the page before animates out
    <AnimatePresence mode="wait">
-     <motion.div key={router.state.location.pathname}>
+     <motion.div key={outlet?.key} exit={{ opacity: 0 }}>
        <Outlet />
+     </motion.div>
+   </AnimatePresence>
+
+   // ✅ Keeps the page before until its animation ends
+   <AnimatePresence mode="wait">
+     <motion.div key={outlet?.key} exit={{ opacity: 0 }}>
+       {outlet}
      </motion.div>
    </AnimatePresence>
    ```

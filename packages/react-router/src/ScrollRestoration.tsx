@@ -11,7 +11,8 @@ import type {
 
 function useScrollRestoration() {
   const router = useRouter()
-  setupScrollRestoration(router, true)
+  // The router of a page of `useOutlet` stays behind when the page is left.
+  setupScrollRestoration(router._scroll.r ?? router, true)
 }
 
 /**

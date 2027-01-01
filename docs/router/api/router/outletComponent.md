@@ -13,3 +13,5 @@ The `Outlet` component does not accept any props.
 
 - If matched, the child route match's `component`/`errorComponent`/`pendingComponent`/`notFoundComponent`.
 - If not matched, `null`.
+
+To keep a page mounted after a navigation, or to animate it out, use the experimental [`useOutlet`](./useOutletHook.md) hook.

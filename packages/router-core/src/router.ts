@@ -1093,6 +1093,8 @@ export interface RouterCore<
     offered?: Array<AnyRouteMatch>,
     settle?: (rendered: boolean) => void,
   ]
+  /** Set for the router of a page of `useOutlet` that the router has left. */
+  _isLeft?: boolean
   /** Development-only HMR reload for a route and its descendants. */
   _refreshRoute: (() => Promise<void>) | undefined
   /** Development-only replacement for a route's lazy chunk owner. */
@@ -1146,7 +1148,7 @@ export class RouterCore<
     s?: Set<any>
     v?: boolean | ViewTransitionOptions // `viewTransition` for the next page.
     a?: HistoryAction // What the history did since the last page appeared.
-    r?: boolean // Render listener installed.
+    r?: AnyRouter // Has the render listener.
   } = {}
   subscribers = new Set<RouterListener<RouterEvent>>()
   /** Accepted off-screen loader generations keyed by match ID. */
@@ -2078,17 +2080,19 @@ export class RouterCore<
     TDefaultStructuralSharingOption,
     TRouterHistory
   > = (location, opts) => {
-    const isPending = this.stores.status.get() === 'pending'
+    // A page of `useOutlet` reads its own state, see `createPageRouter`.
+    const router: AnyRouter = opts?._router ?? this
+    const isPending = router.stores.status.get() === 'pending'
     if (opts?.pending && !isPending) {
       return false
     }
 
     const baseLocation =
       (opts?.pending ?? !isPending)
-        ? this.latestLocation
-        : this.stores.resolvedLocation.get() || this.stores.location.get()
+        ? router.latestLocation
+        : router.stores.resolvedLocation.get() || router.stores.location.get()
 
-    const next = this.buildLocation({
+    const next = router.buildLocation({
       ...location,
       // A relative `to` without `from` starts at the root.
       from: location.to ? location.from || '' : location.from,
@@ -2104,7 +2108,7 @@ export class RouterCore<
       !!opts?.caseSensitive,
       opts?.fuzzy,
       baseLocation.pathname,
-      this.processedTree,
+      router.processedTree,
     )
 
     return match &&

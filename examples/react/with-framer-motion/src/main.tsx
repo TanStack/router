@@ -4,13 +4,11 @@ import { AnimatePresence, motion } from 'framer-motion'
 import {
   ErrorComponent,
   Link,
-  Outlet,
   RouterProvider,
   createRootRoute,
   createRoute,
   createRouter,
-  useMatch,
-  useMatches,
+  useOutlet,
 } from '@tanstack/react-router'
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
 import axios from 'redaxios'
@@ -69,10 +67,8 @@ export const postTransitionProps = {
 
 const rootRoute = createRootRoute({
   component: () => {
-    const matches = useMatches()
-    const match = useMatch({ strict: false })
-    const nextMatchIndex = matches.findIndex((d) => d.id === match.id) + 1
-    const nextMatch = matches[nextMatchIndex]
+    // `useOutlet` is experimental and subject to change.
+    const outlet = useOutlet()
 
     return (
       <>
@@ -96,9 +92,7 @@ const rootRoute = createRootRoute({
           </Link>
         </div>
         <hr />
-        <AnimatePresence mode="wait">
-          <Outlet key={nextMatch.id} />
-        </AnimatePresence>
+        <AnimatePresence mode="wait">{outlet}</AnimatePresence>
         {/* Start rendering router matches */}
         <TanStackRouterDevtools position="bottom-right" />
       </>
@@ -124,6 +118,7 @@ const postsLayoutRoute = createRoute({
   loader: () => fetchPosts(),
   component: () => {
     const posts = postsLayoutRoute.useLoaderData()
+    const outlet = useOutlet()
     return (
       <motion.div className="p-2 flex gap-2" {...mainTransitionProps}>
         <ul className="list-disc pl-4">
@@ -147,9 +142,7 @@ const postsLayoutRoute = createRoute({
           )}
         </ul>
         <hr />
-        <AnimatePresence>
-          <Outlet />
-        </AnimatePresence>
+        <AnimatePresence mode="wait">{outlet}</AnimatePresence>
       </motion.div>
     )
   },

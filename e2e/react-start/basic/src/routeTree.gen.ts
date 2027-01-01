@@ -28,6 +28,7 @@ import { Route as ScriptsRouteImport } from './routes/scripts'
 import { Route as SearchParamsRouteRouteImport } from './routes/search-params/route'
 import { Route as SpecialCharsRouteRouteImport } from './routes/specialChars/route'
 import { Route as StreamRouteImport } from './routes/stream'
+import { Route as TabsRouteImport } from './routes/tabs'
 import { Route as TypeOnlyReexportRouteImport } from './routes/type-only-reexport'
 import { Route as UsersRouteImport } from './routes/users'
 import { Route as LayoutLayout2RouteImport } from './routes/_layout/_layout-2'
@@ -61,6 +62,7 @@ import { Route as SpecialCharsHashRouteImport } from './routes/specialChars/hash
 import { Route as SpecialCharsMalformedRouteRouteImport } from './routes/specialChars/malformed/route'
 import { Route as SpecialCharsSearchRouteImport } from './routes/specialChars/search'
 import { Route as SpecialCharsChar45824Char54620Char48124Char44397RouteImport } from './routes/specialChars/대한민국'
+import { Route as TabsTabRouteImport } from './routes/tabs.$tab'
 import { Route as UsersIndexRouteImport } from './routes/users.index'
 import { Route as UsersUserIdRouteImport } from './routes/users.$userId'
 import { Route as LayoutLayout2LayoutARouteImport } from './routes/_layout/_layout-2/layout-a'
@@ -179,6 +181,11 @@ const SpecialCharsRouteRoute = SpecialCharsRouteRouteImport.update({
 const StreamRoute = StreamRouteImport.update({
   id: '/stream',
   path: '/stream',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TabsRoute = TabsRouteImport.update({
+  id: '/tabs',
+  path: '/tabs',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TypeOnlyReexportRoute = TypeOnlyReexportRouteImport.update({
@@ -352,6 +359,11 @@ const SpecialCharsChar45824Char54620Char48124Char44397Route =
     path: '/대한민국',
     getParentRoute: () => SpecialCharsRouteRoute,
   } as any)
+const TabsTabRoute = TabsTabRouteImport.update({
+  id: '/$tab',
+  path: '/$tab',
+  getParentRoute: () => TabsRoute,
+} as any)
 const UsersIndexRoute = UsersIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -501,6 +513,7 @@ export interface FileRoutesByFullPath {
   '/raw-stream': typeof RawStreamRouteWithChildren
   '/scripts': typeof ScriptsRoute
   '/stream': typeof StreamRoute
+  '/tabs': typeof TabsRouteWithChildren
   '/type-only-reexport': typeof TypeOnlyReexportRoute
   '/users': typeof UsersRouteWithChildren
   '/not-found/deep': typeof NotFoundDeepRouteRouteWithChildren
@@ -527,6 +540,7 @@ export interface FileRoutesByFullPath {
   '/specialChars/hash': typeof SpecialCharsHashRoute
   '/specialChars/search': typeof SpecialCharsSearchRoute
   '/specialChars/대한민국': typeof SpecialCharsChar45824Char54620Char48124Char44397Route
+  '/tabs/$tab': typeof TabsTabRoute
   '/users/$userId': typeof UsersUserIdRoute
   '/multi-cookie-redirect/': typeof MultiCookieRedirectIndexRoute
   '/not-found/': typeof NotFoundIndexRoute
@@ -573,6 +587,7 @@ export interface FileRoutesByTo {
   '/primitive-beforeload-error': typeof PrimitiveBeforeloadErrorRoute
   '/scripts': typeof ScriptsRoute
   '/stream': typeof StreamRoute
+  '/tabs': typeof TabsRouteWithChildren
   '/type-only-reexport': typeof TypeOnlyReexportRoute
   '/specialChars/malformed': typeof SpecialCharsMalformedRouteRouteWithChildren
   '/api/users': typeof ApiUsersRouteWithChildren
@@ -595,6 +610,7 @@ export interface FileRoutesByTo {
   '/specialChars/hash': typeof SpecialCharsHashRoute
   '/specialChars/search': typeof SpecialCharsSearchRoute
   '/specialChars/대한민국': typeof SpecialCharsChar45824Char54620Char48124Char44397Route
+  '/tabs/$tab': typeof TabsTabRoute
   '/users/$userId': typeof UsersUserIdRoute
   '/multi-cookie-redirect': typeof MultiCookieRedirectIndexRoute
   '/not-found': typeof NotFoundIndexRoute
@@ -646,6 +662,7 @@ export interface FileRoutesById {
   '/raw-stream': typeof RawStreamRouteWithChildren
   '/scripts': typeof ScriptsRoute
   '/stream': typeof StreamRoute
+  '/tabs': typeof TabsRouteWithChildren
   '/type-only-reexport': typeof TypeOnlyReexportRoute
   '/users': typeof UsersRouteWithChildren
   '/not-found/deep': typeof NotFoundDeepRouteRouteWithChildren
@@ -673,6 +690,7 @@ export interface FileRoutesById {
   '/specialChars/hash': typeof SpecialCharsHashRoute
   '/specialChars/search': typeof SpecialCharsSearchRoute
   '/specialChars/대한민국': typeof SpecialCharsChar45824Char54620Char48124Char44397Route
+  '/tabs/$tab': typeof TabsTabRoute
   '/users/$userId': typeof UsersUserIdRoute
   '/multi-cookie-redirect/': typeof MultiCookieRedirectIndexRoute
   '/not-found/': typeof NotFoundIndexRoute
@@ -725,6 +743,7 @@ export interface FileRouteTypes {
     | '/raw-stream'
     | '/scripts'
     | '/stream'
+    | '/tabs'
     | '/type-only-reexport'
     | '/users'
     | '/not-found/deep'
@@ -751,6 +770,7 @@ export interface FileRouteTypes {
     | '/specialChars/hash'
     | '/specialChars/search'
     | '/specialChars/대한민국'
+    | '/tabs/$tab'
     | '/users/$userId'
     | '/multi-cookie-redirect/'
     | '/not-found/'
@@ -797,6 +817,7 @@ export interface FileRouteTypes {
     | '/primitive-beforeload-error'
     | '/scripts'
     | '/stream'
+    | '/tabs'
     | '/type-only-reexport'
     | '/specialChars/malformed'
     | '/api/users'
@@ -819,6 +840,7 @@ export interface FileRouteTypes {
     | '/specialChars/hash'
     | '/specialChars/search'
     | '/specialChars/대한민국'
+    | '/tabs/$tab'
     | '/users/$userId'
     | '/multi-cookie-redirect'
     | '/not-found'
@@ -869,6 +891,7 @@ export interface FileRouteTypes {
     | '/raw-stream'
     | '/scripts'
     | '/stream'
+    | '/tabs'
     | '/type-only-reexport'
     | '/users'
     | '/not-found/deep'
@@ -896,6 +919,7 @@ export interface FileRouteTypes {
     | '/specialChars/hash'
     | '/specialChars/search'
     | '/specialChars/대한민국'
+    | '/tabs/$tab'
     | '/users/$userId'
     | '/multi-cookie-redirect/'
     | '/not-found/'
@@ -948,6 +972,7 @@ export interface RootRouteChildren {
   RawStreamRoute: typeof RawStreamRouteWithChildren
   ScriptsRoute: typeof ScriptsRoute
   StreamRoute: typeof StreamRoute
+  TabsRoute: typeof TabsRouteWithChildren
   TypeOnlyReexportRoute: typeof TypeOnlyReexportRoute
   UsersRoute: typeof UsersRouteWithChildren
   ApiUsersRoute: typeof ApiUsersRouteWithChildren
@@ -1094,6 +1119,13 @@ declare module '@tanstack/react-router' {
       path: '/stream'
       fullPath: '/stream'
       preLoaderRoute: typeof StreamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tabs': {
+      id: '/tabs'
+      path: '/tabs'
+      fullPath: '/tabs'
+      preLoaderRoute: typeof TabsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/type-only-reexport': {
@@ -1326,6 +1358,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/specialChars/대한민국'
       preLoaderRoute: typeof SpecialCharsChar45824Char54620Char48124Char44397RouteImport
       parentRoute: typeof SpecialCharsRouteRoute
+    }
+    '/tabs/$tab': {
+      id: '/tabs/$tab'
+      path: '/$tab'
+      fullPath: '/tabs/$tab'
+      preLoaderRoute: typeof TabsTabRouteImport
+      parentRoute: typeof TabsRoute
     }
     '/users/': {
       id: '/users/'
@@ -1697,6 +1736,16 @@ const RawStreamRouteWithChildren = RawStreamRoute._addFileChildren(
   RawStreamRouteChildren,
 )
 
+interface TabsRouteChildren {
+  TabsTabRoute: typeof TabsTabRoute
+}
+
+const TabsRouteChildren: TabsRouteChildren = {
+  TabsTabRoute: TabsTabRoute,
+}
+
+const TabsRouteWithChildren = TabsRoute._addFileChildren(TabsRouteChildren)
+
 interface UsersRouteChildren {
   UsersUserIdRoute: typeof UsersUserIdRoute
   UsersIndexRoute: typeof UsersIndexRoute
@@ -1779,6 +1828,7 @@ const rootRouteChildren: RootRouteChildren = {
   RawStreamRoute: RawStreamRouteWithChildren,
   ScriptsRoute: ScriptsRoute,
   StreamRoute: StreamRoute,
+  TabsRoute: TabsRouteWithChildren,
   TypeOnlyReexportRoute: TypeOnlyReexportRoute,
   UsersRoute: UsersRouteWithChildren,
   ApiUsersRoute: ApiUsersRouteWithChildren,
