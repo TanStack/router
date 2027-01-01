@@ -42,23 +42,23 @@ export const REPLAYABLE_STREAM_MARKER = Symbol.for(
   'tanstack.rsc.ReplayableStream',
 )
 
-export class ReplayableStream<T = Uint8Array> {
+export class ReplayableStream {
   // Marker for cross-environment instance checking
   readonly [REPLAYABLE_STREAM_MARKER] = true
 
-  private chunks: Array<T> = []
+  private chunks: Array<Uint8Array> = []
   private done = false
   private error: unknown = null
   private waiter: PromiseWithResolvers<void> | null = null
   private aborted = false
   private released = false
 
-  private sourceReader: ReadableStreamDefaultReader<T> | null = null
+  private sourceReader: ReadableStreamDefaultReader<Uint8Array> | null = null
   private abortSignal: AbortSignal | undefined
   private abortListener: (() => void) | null = null
 
   constructor(
-    private source: ReadableStream<T>,
+    private source: ReadableStream<Uint8Array>,
     private options: ReplayableStreamOptions = {},
   ) {
     this.abortSignal = options.signal
@@ -203,9 +203,9 @@ export class ReplayableStream<T = Uint8Array> {
    *
    * If the stream has been released, returns a stream that closes immediately.
    */
-  createReplayStream(): ReadableStream<T> {
+  createReplayStream(): ReadableStream<Uint8Array> {
     if (this.released) {
-      return new ReadableStream<T>({
+      return new ReadableStream<Uint8Array>({
         start(controller) {
           controller.close()
         },
@@ -214,7 +214,7 @@ export class ReplayableStream<T = Uint8Array> {
 
     let index = 0
 
-    return new ReadableStream<T>({
+    return new ReadableStream<Uint8Array>({
       pull: async (controller) => {
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         while (true) {
@@ -224,7 +224,9 @@ export class ReplayableStream<T = Uint8Array> {
           }
 
           if (index < this.chunks.length) {
-            controller.enqueue(this.chunks[index++] as T)
+            // A consumer may transfer its chunks, like React's Flight client
+            // does for byte streams, so every replay gets its own copy.
+            controller.enqueue(new Uint8Array(this.chunks[index++]!))
             return
           }
 
