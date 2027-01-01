@@ -43,3 +43,12 @@ function slash(path: string): string {
 export function normalizePath(id: string): string {
   return path.posix.normalize(isWindows ? slash(id) : id)
 }
+
+/**
+ * When a document is the shell of SPA mode: always in dev, and in a build when
+ * the prerenderer asks for it. The built server can run in another runtime, such
+ * as workerd, that does not have the environment variables of the build.
+ */
+export function getShellEnv(spaEnabled: boolean | undefined, isDev: boolean) {
+  return !spaEnabled ? 'false' : isDev ? 'true' : 'request'
+}

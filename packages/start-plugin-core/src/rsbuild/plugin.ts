@@ -7,7 +7,7 @@ import {
   applyResolvedRouterBasepath,
   createStartConfigContext,
 } from '../config-context'
-import { normalizePath } from '../utils'
+import { getShellEnv, normalizePath } from '../utils'
 import { createServerFnBasePath, normalizePublicBase } from '../planning'
 import { addWorkspaceWatchIgnored } from './watch-ignored'
 import { parseStartConfig, rsbuildClientOutputSchema } from './schema'
@@ -167,6 +167,7 @@ export function tanStackStartRsbuild(
         const resolvedEntryPlan = configContext.resolveEntries()
         const isDev = api.context.action === 'dev'
         const isPreview = api.context.action === 'preview'
+        const shellEnv = getShellEnv(startConfig.spa?.enabled, isDev)
 
         const entryAliases = createRsbuildResolvedEntryAliases({
           entryPaths: resolvedEntryPlan.entryPaths,
@@ -215,18 +216,8 @@ export function tanStackStartRsbuild(
               'process.env.TSS_ROUTER_BASEPATH': JSON.stringify(routerBasepath),
               'import.meta.env.TSS_ROUTER_BASEPATH':
                 JSON.stringify(routerBasepath),
-              // In dev, SPA mode answers the shell (as Vite's dev server);
-              // a build leaves it to the prerendered shell (#8543)
-              ...(isDev
-                ? {
-                    'process.env.TSS_SHELL': JSON.stringify(
-                      startConfig.spa?.enabled ? 'true' : 'false',
-                    ),
-                    'import.meta.env.TSS_SHELL': JSON.stringify(
-                      startConfig.spa?.enabled ? 'true' : 'false',
-                    ),
-                  }
-                : {}),
+              'process.env.TSS_SHELL': JSON.stringify(shellEnv),
+              'import.meta.env.TSS_SHELL': JSON.stringify(shellEnv),
               'process.env.TSS_DEV_SERVER': JSON.stringify(
                 isDev ? 'true' : 'false',
               ),

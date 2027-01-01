@@ -189,7 +189,7 @@ If you intentionally handle CSRF another way, disable this warning:
 const ROUTER_BASEPATH = process.env.TSS_ROUTER_BASEPATH || '/'
 const SERVER_FN_BASE = process.env.TSS_SERVER_FN_BASE
 const IS_PRERENDERING = process.env.TSS_PRERENDERING === 'true'
-const IS_SHELL_ENV = process.env.TSS_SHELL === 'true'
+const SHELL_ENV = process.env.TSS_SHELL
 const IS_DEV = process.env.NODE_ENV === 'development'
 
 // Reusable error messages
@@ -736,10 +736,10 @@ export function createStartHandler<TRegister = Register>(
 
         const setupRouter = (requestRouter: AnyRouter) => {
           const routerUrl = url === requestUrl ? getNormalizedURL(url).url : url
-          let isShell = IS_SHELL_ENV
-          if (IS_PRERENDERING && !isShell) {
-            isShell = request.headers.get(HEADERS.TSS_SHELL) === 'true'
-          }
+          const isShell =
+            SHELL_ENV === 'true' ||
+            (SHELL_ENV === 'request' &&
+              request.headers.get(HEADERS.TSS_SHELL) === 'true')
 
           const history = createServerHistory(
             routerUrl.pathname + routerUrl.search + routerUrl.hash,

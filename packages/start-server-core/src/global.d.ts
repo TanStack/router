@@ -4,7 +4,8 @@ declare global {
       TSS_ROUTER_BASEPATH: string
       TSS_SERVER_FN_BASE: string
       TSS_CLIENT_OUTPUT_DIR?: string
-      TSS_SHELL?: 'true' | 'false'
+      /** `request`: a document is the shell if the header asks for it. */
+      TSS_SHELL?: 'true' | 'request' | 'false'
       TSS_PRERENDERING?: 'true' | 'false'
       TSS_DEV_SERVER?: 'true' | 'false'
       TSS_DISABLE_CSRF_MIDDLEWARE_WARNING?: 'true' | 'false'
