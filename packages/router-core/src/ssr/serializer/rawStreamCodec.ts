@@ -1,4 +1,5 @@
 import { createStream } from 'seroval'
+import { isServer } from '@tanstack/router-core/isServer'
 
 // Web-only primitives shared by the JSON and SSR RawStream plugins. This
 // module is part of the client bundle: it must not reference `Buffer`, and
@@ -64,7 +65,11 @@ export function pumpEncodedStream(
   const release = () => {
     active = false
     signal?.removeEventListener('abort', abort)
-    reader.releaseLock()
+    // Server code can use the source again. In a browser, `releaseLock()` can
+    // deadlock with WebKit's garbage collector and freeze the page (#8795).
+    if (isServer ?? typeof window === 'undefined') {
+      reader.releaseLock()
+    }
   }
   const stop = (reason?: unknown) => {
     if (!active) {
