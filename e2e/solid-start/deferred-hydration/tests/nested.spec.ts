@@ -29,13 +29,20 @@ async function openPage(page: Page) {
 
 async function expectComments(page: Page, comments: Array<string>) {
   await expect(page.getByTestId('comment')).toHaveText(comments)
-  await expect(page.getByText('Static')).toBeVisible()
+  await expect(page.getByTestId('static')).toHaveText([
+    'Reply to First',
+    'Reply to Second',
+    'Late',
+    'Last',
+  ])
+}
+
+function getHydratedComments(page: Page) {
+  return page.locator('[data-testid="comment"][data-hydrated="true"]')
 }
 
 async function expectHydratedComments(page: Page, comments: Array<string>) {
-  await expect(
-    page.getByTestId('comment').and(page.locator('[data-hydrated="true"]')),
-  ).toHaveCount(comments.length)
+  await expect(getHydratedComments(page)).toHaveCount(comments.length)
   await expectComments(page, comments)
 }
 
@@ -49,6 +56,7 @@ test('the server HTML of nested boundaries stays until their code is loaded', as
     'Second, likes: 0',
     'Reply to Second, likes: 0',
     'Late, likes: 0',
+    'Last, likes: 0',
   ]
 
   await expectComments(page, comments)
@@ -74,6 +82,7 @@ test('a nested boundary gets the click made while its code loads', async ({
     'Second, likes: 1',
     'Reply to Second, likes: 0',
     'Late, likes: 0',
+    'Last, likes: 0',
   ])
 })
 
@@ -90,6 +99,7 @@ test('a nested boundary added on the client shows its fallback', async ({
     'Second, likes: 0',
     'Reply to Second, likes: 0',
     'Late, likes: 0',
+    'Last, likes: 0',
   ])
   releaseNestedCode()
 
@@ -102,5 +112,24 @@ test('a nested boundary added on the client shows its fallback', async ({
     'Second, likes: 0',
     'Reply to Second, likes: 0',
     'Late, likes: 0',
+    'Last, likes: 0',
   ])
+})
+
+test('a nested boundary never shows the server HTML of another one', async ({
+  page,
+}) => {
+  await page.goto('/nested-suspense')
+
+  await expect(getHydratedComments(page)).toHaveText(['Present, likes: 0'])
+  await expect(page.getByText('Missing')).toHaveCount(0)
+})
+
+test('the server HTML of a nested boundary stays while its children suspend', async ({
+  page,
+}) => {
+  await page.goto('/nested-suspense')
+
+  await expect(getHydratedComments(page)).toHaveText(['Present, likes: 0'])
+  await expect(page.getByText('Loaded')).toBeVisible()
 })

@@ -1,9 +1,16 @@
 import { For, createSignal, lazy, onMount } from 'solid-js'
 import { Hydrate } from '@tanstack/solid-start'
-import { interaction, never, visible } from '@tanstack/solid-start/hydration'
+import { interaction, visible } from '@tanstack/solid-start/hydration'
 import { Comment } from './Comment'
+import NestedComment from './NestedComment'
 
-const LateComment = lazy(() => import('./LateComment'))
+const LastComment = lazy(() => import('./NestedComment'))
+
+// Comes before `LastComment` in the page, but is loaded after it
+const LateComment = lazy(async () => {
+  await LastComment.preload()
+  return import('./NestedComment')
+})
 
 export function Comments() {
   const [comments, setComments] = createSignal(['First', 'Second'])
@@ -22,16 +29,14 @@ export function Comments() {
             <div>
               <Comment text={text} />
               <Hydrate when={visible()}>
-                <Comment text={`Reply to ${text}`} />
+                <NestedComment text={`Reply to ${text}`} />
               </Hydrate>
             </div>
           </Hydrate>
         )}
       </For>
-      <Hydrate when={never()}>
-        <p>Static</p>
-      </Hydrate>
-      <LateComment />
+      <LateComment text="Late" />
+      <LastComment text="Last" />
     </section>
   )
 }

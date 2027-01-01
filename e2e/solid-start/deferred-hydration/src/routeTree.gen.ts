@@ -16,6 +16,7 @@ import { Route as EnhancedRouteImport } from './routes/enhanced'
 import { Route as ImportedRouteImport } from './routes/imported'
 import { Route as InteractionRouteImport } from './routes/interaction'
 import { Route as NestedRouteImport } from './routes/nested'
+import { Route as NestedSuspenseRouteImport } from './routes/nested-suspense'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -52,6 +53,11 @@ const NestedRoute = NestedRouteImport.update({
   path: '/nested',
   getParentRoute: () => rootRouteImport,
 } as any)
+const NestedSuspenseRoute = NestedSuspenseRouteImport.update({
+  id: '/nested-suspense',
+  path: '/nested-suspense',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -61,6 +67,7 @@ export interface FileRoutesByFullPath {
   '/imported': typeof ImportedRoute
   '/interaction': typeof InteractionRoute
   '/nested': typeof NestedRoute
+  '/nested-suspense': typeof NestedSuspenseRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -70,6 +77,7 @@ export interface FileRoutesByTo {
   '/imported': typeof ImportedRoute
   '/interaction': typeof InteractionRoute
   '/nested': typeof NestedRoute
+  '/nested-suspense': typeof NestedSuspenseRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -80,6 +88,7 @@ export interface FileRoutesById {
   '/imported': typeof ImportedRoute
   '/interaction': typeof InteractionRoute
   '/nested': typeof NestedRoute
+  '/nested-suspense': typeof NestedSuspenseRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -91,6 +100,7 @@ export interface FileRouteTypes {
     | '/imported'
     | '/interaction'
     | '/nested'
+    | '/nested-suspense'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -100,6 +110,7 @@ export interface FileRouteTypes {
     | '/imported'
     | '/interaction'
     | '/nested'
+    | '/nested-suspense'
   id:
     | '__root__'
     | '/'
@@ -109,6 +120,7 @@ export interface FileRouteTypes {
     | '/imported'
     | '/interaction'
     | '/nested'
+    | '/nested-suspense'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -119,6 +131,7 @@ export interface RootRouteChildren {
   ImportedRoute: typeof ImportedRoute
   InteractionRoute: typeof InteractionRoute
   NestedRoute: typeof NestedRoute
+  NestedSuspenseRoute: typeof NestedSuspenseRoute
 }
 
 declare module '@tanstack/solid-router' {
@@ -172,6 +185,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof NestedRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/nested-suspense': {
+      id: '/nested-suspense'
+      path: '/nested-suspense'
+      fullPath: '/nested-suspense'
+      preLoaderRoute: typeof NestedSuspenseRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -183,6 +203,7 @@ const rootRouteChildren: RootRouteChildren = {
   ImportedRoute: ImportedRoute,
   InteractionRoute: InteractionRoute,
   NestedRoute: NestedRoute,
+  NestedSuspenseRoute: NestedSuspenseRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
