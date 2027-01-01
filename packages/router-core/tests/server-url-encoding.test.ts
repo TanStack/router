@@ -75,6 +75,21 @@ describe.each([false, true])('SSR URL encoding (rewrite: %s)', (rewrite) => {
     },
   )
 
+  test.each([
+    ['/params/$value', 200],
+    ['/params/$AAPL', 200],
+    ['/$value', 404],
+    ['/admin/$value', 404],
+  ])('serves %s without a redirect', async (path, status) => {
+    const { router } = setupRouter()
+
+    const response = await loadServerResponse(router, path)
+
+    expect(response.status).toBe(status)
+    expect(response.headers.get('Location')).toBeNull()
+    expect(router.state.location.pathname).toBe(path)
+  })
+
   test.each(staticPaths)('loads the ordinary route %s', async (path) => {
     const { router, loaderCalls } = setupRouter()
 

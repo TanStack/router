@@ -1548,6 +1548,7 @@ export class RouterCore<
 
     const build = (
       dest: BuildNextOptions & {
+        leaveParams?: boolean
         unmaskOnReload?: boolean
       },
       from = start,
@@ -1560,6 +1561,7 @@ export class RouterCore<
             this.rewrite,
             new URL(parsed.pathname, this.origin),
           ).pathname,
+          leaveParams: true,
           search: this.options.parseSearch(parsed.search),
           hash: parsed.hash.slice(1),
         }
@@ -1602,7 +1604,9 @@ export class RouterCore<
         trimPathRight(nextTo) as keyof typeof this.routesByPath
       ] as AnyRoute | undefined
 
-      const isTemplate = nextTo.includes('$')
+      // In the path of a URL, `$` is an ordinary character. `matchRoute` keeps
+      // the template.
+      const isTemplate = !dest.leaveParams && nextTo.includes('$')
       const destRoutes = destRoute
         ? (destRoute._branch ??= buildRouteBranch(destRoute))
         : isTemplate
@@ -1612,74 +1616,75 @@ export class RouterCore<
           : matchPathname(this, nextTo)[4 /* routes */]
 
       let nextPathname = nextTo
-      // `matchRoute` matches against the template.
-      if (!opts.leaveParams) {
-        // A path without params never reads them.
-        if (isTemplate) {
-          // One parsed template serves both trailing-slash variants.
-          const interpolation =
-            destRoute?._interpolation ??
-            parseSegments(false, { fullPath: nextTo }, 0)
+      // A path without params never reads them.
+      if (isTemplate) {
+        // One parsed template serves both trailing-slash variants.
+        const interpolation =
+          destRoute?._interpolation ??
+          parseSegments(false, { fullPath: nextTo }, 0)
 
-          const spec: any = dest.params
-          let nextParams: Record<string, unknown> | undefined
-          for (const { options } of destRoutes) {
-            const fn = options.params?.stringify ?? options.stringifyParams
-            if (fn) {
-              // Stringifiers receive the merged params, so they always see inherited ones.
-              const fromParams = currentMatch()[2 /* params */]
-              nextParams ??= resolveNextParams(spec, fromParams)
-              if (!hasKeys(nextParams)) {
-                break
-              }
-              if (nextParams === fromParams) {
-                nextParams = createNull(nextParams) as Record<string, unknown>
-              }
-              try {
-                Object.assign(nextParams, fn(nextParams))
-              } catch {
-                // Ignore errors here. When a paired parseParams is defined,
-                // matching throws again and stores the error on the match, which
-                // renders the route's errorComponent. If no parseParams is
-                // defined, the stringify error is silently dropped.
-              }
+        const spec: any = dest.params
+        let nextParams: Record<string, unknown> | undefined
+        for (const { options } of destRoutes) {
+          const fn = options.params?.stringify ?? options.stringifyParams
+          if (fn) {
+            // Stringifiers receive the merged params, so they always see inherited ones.
+            const fromParams = currentMatch()[2 /* params */]
+            nextParams ??= resolveNextParams(spec, fromParams)
+            if (!hasKeys(nextParams)) {
+              break
+            }
+            if (nextParams === fromParams) {
+              nextParams = createNull(nextParams) as Record<string, unknown>
+            }
+            try {
+              Object.assign(nextParams, fn(nextParams))
+            } catch {
+              // Ignore errors here. When a paired parseParams is defined,
+              // matching throws again and stores the error on the match, which
+              // renders the route's errorComponent. If no parseParams is
+              // defined, the stringify error is silently dropped.
             }
           }
-          // Param updaters read the current params, and so do keys of the template
-          // that the destination leaves open.
-          nextParams ??= interpolation.some(
-            (part) =>
-              typeof part !== 'string' &&
-              !(
-                spec &&
-                typeof spec === 'object' &&
-                hasOwn.call(spec, part[1 /* key */])
-              ),
-          )
-            ? resolveNextParams(spec, currentMatch()[2 /* params */])
-            : // Has every param of the template, and nothing writes to it.
-              (spec as Record<string, unknown>)
-          nextPathname = interpolatePath(
-            nextTo,
-            interpolation,
-            nextParams,
-            this.pathParamsDecoder,
-          )
         }
-        nextPathname = normalizeProtocolRelative(decodePath(nextPathname))
+        // Param updaters read the current params, and so do keys of the template
+        // that the destination leaves open.
+        nextParams ??= interpolation.some(
+          (part) =>
+            typeof part !== 'string' &&
+            !(
+              spec &&
+              typeof spec === 'object' &&
+              hasOwn.call(spec, part[1 /* key */])
+            ),
+        )
+          ? resolveNextParams(spec, currentMatch()[2 /* params */])
+          : // Has every param of the template, and nothing writes to it.
+            (spec as Record<string, unknown>)
+        nextPathname = interpolatePath(
+          nextTo,
+          interpolation,
+          nextParams,
+          this.pathParamsDecoder,
+        )
+      }
+      nextPathname = normalizeProtocolRelative(decodePath(nextPathname))
 
-        if (process.env.NODE_ENV !== 'production' && destRoute) {
-          try {
-            const foundRoute = matchPathname(this, nextPathname)[2]
-            if (foundRoute?.id !== destRoute.id) {
-              console.warn(
-                `Generated path "${nextPathname}" for route "${destRoute.id}" matched route "${foundRoute?.id}" instead. This can happen when multiple route templates resolve to the same URL. Use the route template that matches the intended route, or adjust params.stringify if it changed the target path.`,
-              )
-            }
-          } catch {
-            // Ignore roundtrip validation errors. The generated location will be
-            // handled by the normal navigation flow.
+      if (
+        process.env.NODE_ENV !== 'production' &&
+        destRoute &&
+        !dest.leaveParams
+      ) {
+        try {
+          const foundRoute = matchPathname(this, nextPathname)[2]
+          if (foundRoute?.id !== destRoute.id) {
+            console.warn(
+              `Generated path "${nextPathname}" for route "${destRoute.id}" matched route "${foundRoute?.id}" instead. This can happen when multiple route templates resolve to the same URL. Use the route template that matches the intended route, or adjust params.stringify if it changed the target path.`,
+            )
           }
+        } catch {
+          // Ignore roundtrip validation errors. The generated location will be
+          // handled by the normal navigation flow.
         }
       }
 
@@ -2093,6 +2098,8 @@ export class RouterCore<
       // A relative `to` without `from` starts at the root.
       from: location.to ? location.from || '' : location.from,
       leaveParams: true,
+      // Options of a link can bring one. It plays no part here.
+      mask: undefined,
     } as any)
 
     const baseLocation =

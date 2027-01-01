@@ -9,7 +9,7 @@ export function buildCanonicalLocation(router: AnyRouter): ParsedLocation {
     _fromLocation: router.latestLocation,
     to: router.latestLocation.pathname,
     search: true,
-    params: true,
+    leaveParams: true,
     hash: true,
     state: true,
     _includeValidateSearch: true,
