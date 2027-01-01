@@ -303,7 +303,7 @@ type loaderDeps = (opts: { search: TFullSearchSchema }) => Record<string, any>
 
 - Type: `(error: unknown) => void` in React and Vue; `(error: Error) => void` in Solid
 - Optional - Defaults to `routerOptions.defaultOnCatch`
-- Called in the browser with the error that the `errorComponent` of this route displays: one thrown while rendering, or a load error of this route or of a route below it that has no `errorComponent` of its own.
+- Called in the browser with the error that this route displays, in its `errorComponent`, the `defaultErrorComponent` or the built-in view: one thrown while rendering, or a load error of this route or of a route below it that has no `errorComponent` of its own.
 - An error that the server has rendered is reported while the page hydrates. The error of a preload is not reported, because no one sees it.
 
 ### `remountDeps` method

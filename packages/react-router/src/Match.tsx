@@ -4,6 +4,7 @@ import * as React from 'react'
 import { useSelector } from '@tanstack/react-store'
 import {
   _getFallbackComponent,
+  _warnFailure,
   isNotFound,
   rootRouteId,
 } from '@tanstack/router-core'
@@ -70,16 +71,15 @@ export function matchView(
   const Shell =
     (isRoot && (options as RootRouteOptions).shellComponent) || React.Fragment
 
+  // The root is the last stop of a failure and shows it inside of the shell.
+  const isLast = isRoot && !router.options.disableGlobalCatchBoundary
   const routeErrorComponent =
-    errorComponent ?? router.options.defaultErrorComponent
-
-  // The root is the last stop of a miss. The default view stands in for the
-  // global boundary.
+    (errorComponent ?? router.options.defaultErrorComponent) ||
+    (isLast && ErrorComponent)
   const routeNotFoundComponent =
     options.notFoundComponent ??
-    (isRoot &&
-      !router.options.disableGlobalCatchBoundary &&
-      router.options.defaultNotFoundComponent)
+    (isLast &&
+      (router.options.defaultNotFoundComponent ?? DefaultGlobalNotFound))
 
   const resolvedNoSsr = isClientOnly(match)
   const canSuspend = wrapInSuspense ?? !rendersDocument(router, route, match)
@@ -132,10 +132,11 @@ export function matchView(
             : element
         }}
         onCatch={(error, errorInfo) => {
-          if (!isNotFound(error)) {
-            if (process.env.NODE_ENV !== 'production') {
-              console.warn(`Warning: Error in route match: ${match.id}`)
-            }
+          const missing = isNotFound(error)
+          if (process.env.NODE_ENV !== 'production') {
+            _warnFailure(router, route, missing, error)
+          }
+          if (!missing) {
             ;(options.onCatch ?? router.options.defaultOnCatch)?.(
               error,
               errorInfo,
@@ -230,9 +231,7 @@ function renderFallback(
   if (!View) {
     if (missing) {
       if (process.env.NODE_ENV !== 'production') {
-        console.warn(
-          `Warning: A notFoundError was encountered on the route with ID "${match.routeId}", but a notFoundComponent option was not configured, nor was a router level defaultNotFoundComponent configured. Consider configuring at least one of these to avoid TanStack Router's overly generic defaultNotFoundComponent (<p>Not Found</p>)`,
-        )
+        _warnFailure(router, router.routesById[match.routeId], true)
       }
     } else if (
       !(isServer ?? router.isServer) &&

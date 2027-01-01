@@ -501,8 +501,8 @@ export interface RouterOptions<
   scrollToTopSelectors?: Array<string | (() => Element | null | undefined)>
 
   /**
-   * When `true`, disables the global catch boundary that normally wraps all route matches.
-   * This allows unhandled errors to bubble up to top-level error handlers in the browser.
+   * A built-in view displays an error that no `errorComponent` handles.
+   * When `true`, such an error leaves the router and reaches the top-level error handlers of the browser.
    *
    * Useful for testing tools (like Storybook Test Runner), error reporting services,
    * and debugging scenarios where you want errors to reach the browser's global error handlers.

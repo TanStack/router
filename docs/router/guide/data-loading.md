@@ -568,7 +568,7 @@ export const Route = createFileRoute('/posts')({
 
 ### Handling Errors with `routeOptions.onCatch`
 
-TanStack Router calls `onCatch` on the route whose `errorComponent` displays the error, whether a load has failed or a component has thrown while rendering. Set `defaultOnCatch` on the router to report the errors of all other routes.
+TanStack Router calls `onCatch` on the route that displays the error, whether a load has failed or a component has thrown while rendering. Set `defaultOnCatch` on the router to report the errors of all other routes.
 
 ```tsx
 // src/routes/posts.tsx
@@ -591,11 +591,13 @@ When `beforeLoad` or `loader` fails, TanStack Router checks the route and then i
 
 A route's own failure replaces its component. A healthy parent that handles a child failure keeps its layout and renders the fallback in its `<Outlet />`, skipping any layouts in between. An `<Outlet />` inside this fallback renders nothing. With no explicit handler, the fallback replaces the failed route.
 
-If several routes fail in the same load, the failure closest to the root is shown. If the handling parent's own loader also failed, its error view replaces the layout. A root `shellComponent` still wraps that view.
+If several routes fail in the same load, the failure closest to the root is shown. If the handling parent's own loader also failed, its error view replaces the layout. A root `shellComponent` still wraps that view, also when it is the built-in one.
 
 When `beforeLoad` fails, the loaders of the routes that the fallback hides do not run. The routes that stay visible load under the usual cache rules.
 
 In TanStack Start, put the document, including `<html>`, `<head>`, `<body>` and scripts, in the root `shellComponent`. Render its children or default slot once. Return page content from the error and not-found views so a child failure never nests a second document. Keep UI that requires successful loader data in the route component.
+
+The shell also renders after the `beforeLoad` or `loader` of the root has failed, and no error view replaces a shell that throws. If it reads route context or loader data, for example for `<html lang>`, treat the values as optional.
 
 `ErrorComponentProps` defaults its `error` property to `unknown` in React and Vue, where you must narrow the value before accessing properties such as `message`. In Solid, it defaults to `Error`. `ErrorComponentProps<MyError>` can describe an error after you have narrowed it; it does not restrict what a route can throw. This applies to boundary components and `onCatch` callbacks, including `defaultOnCatch`; it does not change the `onError` callback.
 

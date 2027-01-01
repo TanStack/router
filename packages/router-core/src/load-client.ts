@@ -531,6 +531,33 @@ export function fallbackComponent(router: AnyRouter, match: AnyRouteMatch) {
 }
 
 /**
+ * Names the route that displays a failure, or the option to set when no
+ * component of the application displays it. Only for development.
+ */
+export function warnFailure(
+  router: AnyRouter,
+  route: AnyRoute,
+  missing: boolean,
+  error?: unknown,
+): void {
+  const defaults = router.options as any
+  if (!missing) {
+    console.warn(
+      route.options.errorComponent || defaults.defaultErrorComponent
+        ? `Warning: Error in route match: ${route.id}`
+        : `Warning: The following error wasn't caught by any route! The built-in view replaces the route "${route.id}". At the very least, consider setting an 'errorComponent' in your RootRoute!`,
+      error,
+    )
+  } else if (
+    !(route.options.notFoundComponent || defaults.defaultNotFoundComponent)
+  ) {
+    console.warn(
+      `Warning: A notFoundError was encountered on the route with ID "${route.id}", but a notFoundComponent option was not configured, nor was a router level defaultNotFoundComponent configured. Consider configuring at least one of these to avoid TanStack Router's overly generic defaultNotFoundComponent (<p>Not Found</p>)`,
+    )
+  }
+}
+
+/**
  * No error boundary catches a load error, so the router reports the one that
  * published matches display. In a microtask, because a callback that throws
  * must not end the load.
@@ -538,14 +565,15 @@ export function fallbackComponent(router: AnyRouter, match: AnyRouteMatch) {
 function reportError(router: AnyRouter, matches: Array<AnyRouteMatch>): void {
   const match = matches.find(isTerminalMatch)
   if (match && (match._outlet || match.status) === 'error') {
+    const route = getRoute(router, match)
     const report = (error: unknown) => {
       if (process.env.NODE_ENV !== 'production') {
-        console.warn(`Warning: Error in route match: ${match.id}`, error)
+        warnFailure(router, route, false, error)
       }
-      ;(
-        getRoute(router, match).options.onCatch ??
-        (router.options as any).defaultOnCatch
-      )?.(error, {})
+      ;(route.options.onCatch ?? (router.options as any).defaultOnCatch)?.(
+        error,
+        {},
+      )
     }
     queueMicrotask(
       () => router._report?.(report, match.error) ?? report(match.error),

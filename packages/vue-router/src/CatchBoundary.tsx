@@ -26,7 +26,7 @@ const VueErrorBoundary = Vue.defineComponent({
   props: {
     view: Function,
     onError: Function,
-    resetKey: [String, Number, Object],
+    getResetKey: Function,
     children: null,
   },
   setup(props) {
@@ -46,7 +46,7 @@ const VueErrorBoundary = Vue.defineComponent({
       error.value = undefined
     }
 
-    Vue.watch(() => props.resetKey, reset)
+    Vue.watch(() => props.getResetKey!(), reset)
 
     Vue.onErrorCaptured((err: unknown, origin) => {
       if (origin?.$.isUnmounted && !instance.isUnmounted) {
@@ -92,18 +92,21 @@ export function renderErrorView(
     : Vue.h(component, props)
 }
 
+/** A new reset key does not render the boundary again unless it shows an error. */
 export function renderCatchBoundary(
-  resetKey: any,
+  getResetKey: () => unknown,
   children: Vue.VNode,
   view: ErrorView,
   onError?: (error: unknown) => void,
 ) {
-  return Vue.h(VueErrorBoundary, { resetKey, children, view, onError })
+  return Vue.h(VueErrorBoundary, { getResetKey, children, view, onError })
 }
 
 export function CatchBoundary(props: CatchBoundaryProps) {
+  // Read with every render, because the key can depend on plain values.
+  const resetKey = props.getResetKey()
   return renderCatchBoundary(
-    props.getResetKey(),
+    () => resetKey,
     props.children,
     (error, reset) =>
       renderErrorView(props.errorComponent ?? ErrorComponent, error, reset),

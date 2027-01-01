@@ -132,6 +132,7 @@ export {
   fallbackComponent as _getFallbackComponent,
   _getRenderedMatches,
   _isRouteDeparting,
+  warnFailure as _warnFailure,
 } from './load-client'
 export { composeSsrBodyScripts, getSsrBodyScriptParts } from './ssr/bodyScripts'
 export type {

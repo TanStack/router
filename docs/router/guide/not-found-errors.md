@@ -221,7 +221,7 @@ export const Route = createFileRoute('/posts/$postId')({
 
 You can also throw not-found errors in components. However, **it is recommended to throw not-found errors in loader methods instead of components in order to correctly type loader data and prevent flickering.**
 
-In the browser, the nearest route with a `notFoundComponent` handles such an error, starting at the route whose component throws it. The view replaces the component of the route that handles it, so the layout of that route disappears. If neither this route nor one of its parents has a `notFoundComponent`, the `defaultNotFoundComponent` replaces the component of the root route. Without that option, the router shows its generic error view. With `disableGlobalCatchBoundary: true`, the error leaves the router instead, even if there is a `defaultNotFoundComponent`.
+In the browser, the nearest route with a `notFoundComponent` handles such an error, starting at the route whose component throws it. The view replaces the component of the route that handles it, so the layout of that route disappears. If neither this route nor one of its parents has a `notFoundComponent`, the `defaultNotFoundComponent` replaces the component of the root route. Without that option, a built-in `Not Found` text replaces it. With `disableGlobalCatchBoundary: true`, the error leaves the router instead, even if there is a `defaultNotFoundComponent`.
 
 With a `routeId`, the error goes to that route. If that route has no `notFoundComponent`, or is neither the throwing route nor one of its parents, the root route handles the error. Other routes are skipped.
 

@@ -281,13 +281,19 @@ kind of failure, or meets a `notFound()` with the ID of another route, throws it
 again, so the boundary of the parent route decides. That boundary also gets an
 error of the component that a boundary shows.
 
-The root is the last stop of a `notFound()`: if no other route displays it, the
-root shows its own `notFoundComponent` or the `defaultNotFoundComponent`, also
-when the error names a route without a view. The route that throws must not show
-the default itself, because the application can place its own `CatchNotFound`
-around an `<Outlet />`. The default stands in for the global boundary: with
-`disableGlobalCatchBoundary` the error leaves the router instead. In Vue even a
-rejected event handler would replace a working page otherwise.
+The root is the last stop: it shows what no other route displays, with its own
+component, the default of the router or a built-in view. That includes a
+`notFound()` that names a route without a view. The route that throws must not
+show the `defaultNotFoundComponent` itself, because the application can place its
+own `CatchNotFound` around an `<Outlet />`. With `disableGlobalCatchBoundary` the
+root is a route like the others, so an error without a view leaves the router. In
+Vue even a rejected event handler would replace a working page otherwise.
+
+Nothing surrounds the root. An error of its shell, of a view that the root shows,
+or of the `onCatch` of the application reaches the framework, and React and Solid
+remove the application until the page is reloaded. The router causes some of these
+errors: it renders the shell while the guard of the root still runs and after it
+has failed, so the shell can lack the context that its types promise.
 
 A boundary never writes to a `notFound()` that it displays. The application can
 throw the same object again on another page, which can have its own view.
