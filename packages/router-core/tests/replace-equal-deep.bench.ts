@@ -3,7 +3,6 @@ import {
   createNull,
   deepEqual,
   isPlainObject,
-  nullReplaceEqualDeep,
   replaceEqualDeep,
 } from '../src/utils'
 
@@ -49,6 +48,8 @@ const nestedLeafChanged = {
   filters: { category: 'software', available: true },
   ids: [1, 2, 3, 4],
 }
+const nullNested = createNull(nested)
+const nullNestedLeafChanged = createNull(nestedLeafChanged)
 const list = Array.from({ length: 16 }, (_, index) => ({ id: index }))
 const listCopy = list.map((item) => ({ ...item }))
 const listChanged = list.map((item, index) =>
@@ -131,21 +132,20 @@ const mixedPairs: Array<[unknown, unknown]> = [
 expect(replaceEqualDeep(empty, {})).toBe(empty)
 expect(replaceEqualDeep(search, searchCopy)).toBe(search)
 expect(replaceEqualDeep(search, searchChanged)).toStrictEqual(searchChanged)
-expect(nullReplaceEqualDeep(nullSearch, nullSearchCopy)).toBe(nullSearch)
-expect(nullReplaceEqualDeep(nullSearch, searchCopy)).toBe(nullSearch)
+expect(replaceEqualDeep(nullSearch, nullSearchCopy)).toBe(nullSearch)
+expect(replaceEqualDeep(nullSearch, searchCopy)).toBe(nullSearch)
 expect(replaceEqualDeep(decimalRecord, decimalRecordCopy)).toBe(decimalRecord)
 expect(replaceEqualDeep(decimalRecord, decimalRecordChanged)).toStrictEqual(
   decimalRecordChanged,
 )
-expect(nullReplaceEqualDeep(nullSearch, nullSearchChanged)).toStrictEqual(
+expect(replaceEqualDeep(nullSearch, nullSearchChanged)).toStrictEqual(
   nullSearchChanged,
 )
 expect(replaceEqualDeep(nested, nestedCopy)).toBe(nested)
 expect(replaceEqualDeep(nested, nestedLeafChanged).ids).toBe(nested.ids)
-const nullNestedResult = nullReplaceEqualDeep(nested, nestedLeafChanged)
-expect(nullNestedResult).toEqual(nestedLeafChanged)
-expect(nullNestedResult.ids).toBe(nested.ids)
-expect(Object.getPrototypeOf(nullNestedResult)).toBeNull()
+const nullNestedResult = replaceEqualDeep(nullNested, nullNestedLeafChanged)
+expect(nullNestedResult).toStrictEqual(nullNestedLeafChanged)
+expect(nullNestedResult).not.toBe(nullNestedLeafChanged)
 expect(replaceEqualDeep(list, listCopy)).toBe(list)
 expect(replaceEqualDeep(list, listChanged)[3]).toBe(list[3])
 expect(replaceEqualDeep(wide, wideChanged)).toStrictEqual(wideChanged)
@@ -185,9 +185,9 @@ for (const next of [
 ]) {
   expect(replaceEqualDeep(numbers, next)).toStrictEqual(next)
 }
-expect(nullReplaceEqualDeep(emptyNull, {})).toBe(emptyNull)
+expect(replaceEqualDeep(emptyNull, {})).toBe(emptyNull)
 expect(
-  nullReplaceEqualDeep(searchWithConstructorKey, searchWithConstructorKeyCopy),
+  replaceEqualDeep(searchWithConstructorKey, searchWithConstructorKeyCopy),
 ).toBe(searchWithConstructorKey)
 expect(deepEqual(search, searchCopy, true)).toBe(true)
 expect(isPlainObject(search)).toBe(true)
@@ -244,7 +244,7 @@ describe('replaceEqualDeep', () => {
   test('equal empty null-proto objects', async ({ bench }) => {
     await bench('equal empty null-proto objects', () => {
       for (let i = 0; i < iterations; i++) {
-        sink = nullReplaceEqualDeep(emptyNull, createNull())
+        sink = replaceEqualDeep(emptyNull, createNull())
       }
     }).run()
   })
@@ -252,7 +252,7 @@ describe('replaceEqualDeep', () => {
   test('equal null-proto search with a constructor key', async ({ bench }) => {
     await bench('equal null-proto search with a constructor key', () => {
       for (let i = 0; i < iterations; i++) {
-        sink = nullReplaceEqualDeep(
+        sink = replaceEqualDeep(
           searchWithConstructorKey,
           searchWithConstructorKeyCopy,
         )
@@ -279,7 +279,7 @@ describe('replaceEqualDeep', () => {
   test('equal parsed null-proto search', async ({ bench }) => {
     await bench('equal parsed null-proto search', () => {
       for (let i = 0; i < iterations; i++) {
-        sink = nullReplaceEqualDeep(nullSearch, nullSearchCopy)
+        sink = replaceEqualDeep(nullSearch, nullSearchCopy)
       }
     }).run()
   })
@@ -291,7 +291,7 @@ describe('replaceEqualDeep', () => {
       'equal ordinary search against a null-proto previous value',
       () => {
         for (let i = 0; i < iterations; i++) {
-          sink = nullReplaceEqualDeep(nullSearch, searchCopy)
+          sink = replaceEqualDeep(nullSearch, searchCopy)
         }
       },
     ).run()
@@ -300,33 +300,7 @@ describe('replaceEqualDeep', () => {
   test('parsed null-proto search with one changed leaf', async ({ bench }) => {
     await bench('parsed null-proto search with one changed leaf', () => {
       for (let i = 0; i < iterations; i++) {
-        sink = nullReplaceEqualDeep(nullSearch, nullSearchChanged)
-      }
-    }).run()
-  })
-
-  test('ordinary search update in null-proto mode', async ({ bench }) => {
-    await bench('ordinary search update in null-proto mode', () => {
-      for (let i = 0; i < iterations; i++) {
-        sink = nullReplaceEqualDeep(nullSearch, searchChanged)
-      }
-    }).run()
-  })
-
-  test('equal ordinary search in null-proto mode', async ({ bench }) => {
-    await bench('equal ordinary search in null-proto mode', () => {
-      for (let i = 0; i < iterations; i++) {
-        sink = nullReplaceEqualDeep(search, searchCopy)
-      }
-    }).run()
-  })
-
-  test('successive ordinary search update in null-proto mode', async ({
-    bench,
-  }) => {
-    await bench('successive ordinary search update in null-proto mode', () => {
-      for (let i = 0; i < iterations; i++) {
-        sink = nullReplaceEqualDeep(search, searchChanged)
+        sink = replaceEqualDeep(nullSearch, nullSearchChanged)
       }
     }).run()
   })
@@ -377,14 +351,14 @@ describe('replaceEqualDeep', () => {
     }).run()
   })
 
-  test('nested search sharing unchanged subtrees in null-proto mode', async ({
+  test('parsed nested null-proto search sharing unchanged subtrees', async ({
     bench,
   }) => {
     await bench(
-      'nested search sharing unchanged subtrees in null-proto mode',
+      'parsed nested null-proto search sharing unchanged subtrees',
       () => {
         for (let i = 0; i < iterations; i++) {
-          sink = nullReplaceEqualDeep(nested, nestedLeafChanged)
+          sink = replaceEqualDeep(nullNested, nullNestedLeafChanged)
         }
       },
     ).run()
@@ -410,16 +384,6 @@ describe('replaceEqualDeep', () => {
     await bench('wide flat object with one changed leaf', () => {
       for (let i = 0; i < iterations; i++) {
         sink = replaceEqualDeep(wide, wideChanged)
-      }
-    }).run()
-  })
-
-  test('wide flat object with one changed leaf (null-proto)', async ({
-    bench,
-  }) => {
-    await bench('wide flat object with one changed leaf (null-proto)', () => {
-      for (let i = 0; i < iterations; i++) {
-        sink = nullReplaceEqualDeep(wide, wideChanged)
       }
     }).run()
   })
