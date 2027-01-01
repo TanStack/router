@@ -423,6 +423,7 @@ describe('loaders that nothing uses anymore are aborted', () => {
     const signals: Array<AbortSignal> = []
     const guard = createControlledPromise<void>()
     const { router } = setup({
+      gcTime: 0,
       loader: ({ abortController }) => {
         signals.push(abortController.signal)
         return signals.length

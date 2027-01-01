@@ -473,11 +473,12 @@ Every asynchronous navigation, background or presentation publication checks
 `_tx`, or the signal of its transaction, immediately before the write. Per-match
 cache admission is not lane publication: it requires the producing lane's
 controller to remain live and the cache entry captured during planning to remain
-the exact current entry. The committed page must not hold the same loader
-generation either: a preload can finish after a navigation that joined its
-loader. Navigation lanes use their transaction controller,
-while preloads use their independently owned controller. Private preload
-redirect continuation uses the active preload entry as its additional authority.
+the exact current entry. Neither the committed page nor that entry may hold the
+same loader generation: a preload can finish during or after a visit that used
+its data, and used data does not become preloaded data again. Navigation lanes
+use their transaction controller, while preloads use their independently owned
+controller. Private preload redirect continuation uses the active preload entry
+as its additional authority.
 
 ## `beforeLoad`: execution and hydration
 
