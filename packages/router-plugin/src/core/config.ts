@@ -2,7 +2,9 @@ import { z } from 'zod'
 import {
   configSchema as generatorConfigSchema,
   getConfig as getGeneratorConfig,
+  parseConfig as parseGeneratorConfig,
 } from '@tanstack/router-generator'
+import type { ConfigInput as GeneratorConfigInput } from '@tanstack/router-generator'
 import type {
   CreateFileRoute,
   RegisteredRouter,
@@ -114,12 +116,39 @@ export const configSchema = generatorConfigSchema.extend({
     .optional(),
 })
 
-export const getConfig = (inlineConfig: Partial<Config>, root: string) => {
+type SchemaInput = z.input<typeof configSchema>
+
+/** Options accepted by the router bundler plugins. */
+export type ConfigInput = GeneratorConfigInput & {
+  /** Control how route code is split when automatic code splitting is enabled. */
+  codeSplittingOptions?: SchemaInput['codeSplittingOptions']
+  /** Options specific to the bundler integration. */
+  plugin?:
+    | {
+        vite?:
+          | {
+              /** Limit route code splitting and HMR to the named Vite environment. */
+              environmentName?: string | undefined
+            }
+          | undefined
+      }
+    | undefined
+}
+
+/** Configuration after schema validation and default values. */
+export type ConfigOutput = z.output<typeof configSchema>
+export type Config = ConfigOutput
+
+export type RouterPluginOptions = ConfigInput | (() => ConfigOutput) | undefined
+
+export const getConfig = (inlineConfig: ConfigInput, root: string): Config => {
   const config = getGeneratorConfig(inlineConfig, root)
 
   return configSchema.parse({ ...inlineConfig, ...config })
 }
 
-export type Config = z.infer<typeof configSchema>
-export type ConfigInput = z.input<typeof configSchema>
-export type ConfigOutput = z.output<typeof configSchema>
+export function parseConfig(inlineConfig: ConfigInput, root: string): Config {
+  const config = parseGeneratorConfig(inlineConfig, root)
+
+  return configSchema.parse({ ...inlineConfig, ...config })
+}

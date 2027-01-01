@@ -26,6 +26,7 @@
     "@tanstack/router-cli": "workspace:^",
     "@tanstack/router-core": "workspace:^",
     "@tanstack/router-devtools": "workspace:^",
+    "@tanstack/router-generator": "workspace:^",
     "@tanstack/router-plugin": "workspace:^",
     "@tanstack/router-vite-plugin": "workspace:^",
     "@tanstack/solid-router": "workspace:^",

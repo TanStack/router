@@ -6,17 +6,17 @@ import { createRouterPluginContext } from './router-plugin-context'
 import type { GeneratorEvent } from '@tanstack/router-generator'
 import type { FSWatcher } from 'chokidar'
 import type { UnpluginFactory } from 'unplugin'
-import type { Config } from './config'
+import type { Config, RouterPluginOptions } from './config'
 import type { RouterGeneratorHostOptions } from './host-options'
 import type { RouterPluginContext } from './router-plugin-context'
 
 const PLUGIN_NAME = 'unplugin:router-generator'
 
 export function createRouterGeneratorPlugin(
-  options: Partial<Config | (() => Config)> | undefined = {},
+  options: RouterPluginOptions = {},
   routerPluginContext: RouterPluginContext,
   hostOptions?: RouterGeneratorHostOptions,
-): ReturnType<UnpluginFactory<Partial<Config | (() => Config)> | undefined>> {
+): ReturnType<UnpluginFactory<RouterPluginOptions>> {
   let ROOT: string = process.cwd()
   let userConfig: Config
   let host: ReturnType<RouterGeneratorHostOptions> = {}
@@ -182,7 +182,7 @@ export function createRouterGeneratorPlugin(
 }
 
 export const unpluginRouterGeneratorFactory: UnpluginFactory<
-  Partial<Config | (() => Config)> | undefined
+  RouterPluginOptions
 > = (options = {}) => {
   return createRouterGeneratorPlugin(options, createRouterPluginContext())
 }

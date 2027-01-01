@@ -3,7 +3,7 @@ import { createRouterGeneratorPlugin } from './router-generator-plugin'
 import { createRouterCodeSplitterPlugin } from './router-code-splitter-plugin'
 import { createRouterHmrPlugin } from './router-hmr-plugin'
 import { createRouterPluginContext } from './router-plugin-context'
-import type { Config } from './config'
+import type { RouterPluginOptions } from './config'
 import type { HmrStyle } from './hmr'
 import type {
   RspackCompiler,
@@ -30,11 +30,11 @@ function applyRspackInlineCssDefaultDefinePlugin(compiler: RspackCompiler) {
 }
 
 export const unpluginRouterComposedFactory: UnpluginFactory<
-  Partial<Config | (() => Config)> | undefined
+  RouterPluginOptions
 > = (options = {}, meta) => {
   const ROOT: string = process.cwd()
   const userConfig = getConfig(
-    (typeof options === 'function' ? options() : options) as Partial<Config>,
+    typeof options === 'function' ? options() : options,
     ROOT,
   )
   const routerPluginContext = createRouterPluginContext()

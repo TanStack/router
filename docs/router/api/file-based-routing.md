@@ -6,6 +6,14 @@ TanStack Router's file-based routing is quite flexible and can be configured to 
 
 ## Configuration options
 
+For TypeScript configuration, `ConfigInput` is available from
+`@tanstack/router-generator` and `@tanstack/router-plugin`. It describes the
+options you can supply before defaults are applied. Use `ConfigOutput` for
+configuration returned by `getConfig`.
+
+Use `parseConfig` from `@tanstack/router-generator` to validate and normalize
+configuration supplied directly without loading `tsr.config.json`.
+
 The following options are available for configuring the file-based routing:
 
 - [`routesDirectory` (required)](#routesdirectory-required)

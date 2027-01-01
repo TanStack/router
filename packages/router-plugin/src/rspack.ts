@@ -1,14 +1,28 @@
 import { createRspackPlugin } from 'unplugin'
 
-import { configSchema } from './core/config'
+import { configSchema, parseConfig } from './core/config'
 import { createRouterCodeSplitterPlugin } from './core/router-code-splitter-plugin'
 import { createRouterGeneratorPlugin } from './core/router-generator-plugin'
 import { unpluginRouterComposedFactory } from './core/router-composed-plugin'
 import { createRouterPluginContext } from './core/router-plugin-context'
-import type { CodeSplittingOptions, Config } from './core/config'
+import type {
+  CodeSplittingOptions,
+  Config,
+  ConfigInput,
+  ConfigOutput,
+  RouterPluginOptions,
+} from './core/config'
 import type { RouterPluginContext } from './core/router-plugin-context'
 
-type RspackRouterPluginOptions = Partial<Config> | (() => Partial<Config>)
+type RspackRouterPluginOptions = ConfigInput | (() => ConfigInput)
+
+function parseLazyOptions(
+  options: RspackRouterPluginOptions | undefined,
+): RouterPluginOptions {
+  return typeof options === 'function'
+    ? () => parseConfig(options(), process.cwd())
+    : options
+}
 
 const defaultRouterPluginContext = createRouterPluginContext()
 
@@ -30,11 +44,12 @@ const TanStackRouterGeneratorRspack = (
   routerPluginContext?: RouterPluginContext,
 ) => {
   const pluginContext = routerPluginContext ?? defaultRouterPluginContext
-  return createRspackPlugin((pluginOptions) =>
-    createRouterGeneratorPlugin(
-      pluginOptions as Partial<Config | (() => Config)> | undefined,
-      pluginContext,
-    ),
+  return createRspackPlugin(
+    (pluginOptions: RspackRouterPluginOptions | undefined) =>
+      createRouterGeneratorPlugin(
+        parseLazyOptions(pluginOptions),
+        pluginContext,
+      ),
   )(options)
 }
 
@@ -59,12 +74,13 @@ const TanStackRouterCodeSplitterRspack = (
   routerPluginContext?: RouterPluginContext,
 ) => {
   const pluginContext = routerPluginContext ?? defaultRouterPluginContext
-  return createRspackPlugin((pluginOptions) =>
-    createRouterCodeSplitterPlugin(
-      pluginOptions as Partial<Config | (() => Config)> | undefined,
-      pluginContext,
-      'webpack',
-    ),
+  return createRspackPlugin(
+    (pluginOptions: RspackRouterPluginOptions | undefined) =>
+      createRouterCodeSplitterPlugin(
+        parseLazyOptions(pluginOptions),
+        pluginContext,
+        'webpack',
+      ),
   )(options)
 }
 
@@ -93,4 +109,10 @@ export {
   TanStackRouterCodeSplitterRspack,
   tanstackRouter,
 }
-export type { Config, CodeSplittingOptions, RouterPluginContext }
+export type {
+  CodeSplittingOptions,
+  Config,
+  ConfigInput,
+  ConfigOutput,
+  RouterPluginContext,
+}

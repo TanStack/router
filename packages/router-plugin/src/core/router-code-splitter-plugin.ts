@@ -24,7 +24,7 @@ import { createRouterPluginContext } from './router-plugin-context'
 import type { CodeSplitGroupings, SplitRouteIdentNodes } from './constants'
 import type { GetRoutesByFileMapResultValue } from '@tanstack/router-generator'
 import type { CodeSplitCompilerPlugin } from './code-splitter/plugins'
-import type { Config } from './config'
+import type { Config, RouterPluginOptions } from './config'
 import type { HmrStyle } from './hmr'
 import type { RouterPluginContext } from './router-plugin-context'
 import type {
@@ -79,10 +79,10 @@ const TRANSFORMATION_PLUGINS_BY_FRAMEWORK: Record<
 }
 
 export function createRouterCodeSplitterPlugin(
-  options: Partial<Config | (() => Config)> | undefined = {},
+  options: RouterPluginOptions = {},
   routerPluginContext: RouterPluginContext,
   hmrStyle: HmrStyle = 'vite',
-): ReturnType<UnpluginFactory<Partial<Config | (() => Config)> | undefined>> {
+): ReturnType<UnpluginFactory<RouterPluginOptions>> {
   let ROOT: string = process.cwd()
   let userConfig: Config
   let addHmr: boolean
@@ -446,7 +446,7 @@ export function createRouterCodeSplitterPlugin(
 }
 
 export const unpluginRouterCodeSplitterFactory: UnpluginFactory<
-  Partial<Config | (() => Config)> | undefined
+  RouterPluginOptions
 > = (options = {}) => {
   return createRouterCodeSplitterPlugin(options, createRouterPluginContext())
 }

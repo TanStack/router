@@ -92,7 +92,114 @@ export const configSchema = baseConfigSchema.extend({
   importRoutesUsingAbsolutePaths: z.boolean().optional().default(false),
 })
 
-export type Config = z.infer<typeof configSchema>
+type SchemaInput = z.input<typeof configSchema>
+
+/**
+ * Options accepted before the route generator applies defaults.
+ * @see https://tanstack.com/router/latest/docs/api/file-based-routing
+ */
+export type ConfigInput = {
+  /**
+   * Framework to generate routes for.
+   * @default 'react'
+   */
+  target?: SchemaInput['target']
+  /** Virtual file routes configuration or path to a configuration file. */
+  virtualRouteConfig?: SchemaInput['virtualRouteConfig']
+  /** Only include route files with this prefix. */
+  routeFilePrefix?: SchemaInput['routeFilePrefix']
+  /**
+   * Ignore route files with this prefix.
+   * @default '-'
+   */
+  routeFileIgnorePrefix?: SchemaInput['routeFileIgnorePrefix']
+  /** Ignore route files whose names match this regular expression pattern. */
+  routeFileIgnorePattern?: SchemaInput['routeFileIgnorePattern']
+  /**
+   * Directory containing route files.
+   * @default './src/routes'
+   */
+  routesDirectory?: SchemaInput['routesDirectory']
+  /**
+   * Quote style in the generated route tree.
+   * @default 'single'
+   */
+  quoteStyle?: SchemaInput['quoteStyle']
+  /**
+   * Include semicolons in the generated route tree.
+   * @default false
+   */
+  semicolons?: SchemaInput['semicolons']
+  /**
+   * Suppress route generator logs.
+   * @default false
+   */
+  disableLogging?: SchemaInput['disableLogging']
+  /**
+   * Lines prepended to the generated route tree.
+   * @default ['/* eslint-disable *\/', '// @ts-nocheck', '// noinspection JSUnusedGlobalSymbols']
+   */
+  routeTreeFileHeader?: SchemaInput['routeTreeFileHeader']
+  /**
+   * Token that identifies index route files.
+   * @default 'index'
+   */
+  indexToken?: SchemaInput['indexToken']
+  /**
+   * Token that identifies layout route files.
+   * @default 'route'
+   */
+  routeToken?: SchemaInput['routeToken']
+  /** Characters to leave unescaped in path parameters. */
+  pathParamsAllowedCharacters?: SchemaInput['pathParamsAllowedCharacters']
+  /**
+   * Output file for the generated route tree.
+   * @default './src/routeTree.gen.ts'
+   */
+  generatedRouteTree?: SchemaInput['generatedRouteTree']
+  /**
+   * Generate JavaScript without route types.
+   * @default false
+   */
+  disableTypes?: SchemaInput['disableTypes']
+  /**
+   * Include file extensions in generated imports, or use the given extension.
+   * @default false
+   */
+  addExtensions?: SchemaInput['addExtensions']
+  /**
+   * Format the generated route tree.
+   * @default true
+   */
+  enableRouteTreeFormatting?: SchemaInput['enableRouteTreeFormatting']
+  /**
+   * Lines or a function returning lines appended to the generated route tree.
+   * @default []
+   */
+  routeTreeFileFooter?: SchemaInput['routeTreeFileFooter']
+  /** Enable automatic route code splitting in supported bundler plugins. Disabled when omitted. */
+  autoCodeSplitting?: SchemaInput['autoCodeSplitting']
+  /** Templates used when scaffolding route and lazy route modules. */
+  customScaffolding?: SchemaInput['customScaffolding']
+  /** @deprecated Use `autoCodeSplitting` instead of `experimental.enableCodeSplitting`. */
+  experimental?: SchemaInput['experimental']
+  /** Plugins that extend route generation. */
+  plugins?: SchemaInput['plugins']
+  /**
+   * Directory for generator temporary files. Falls back to `TSR_TMP_DIR`.
+   * @default '.tanstack/tmp'
+   */
+  tmpDir?: SchemaInput['tmpDir']
+  /**
+   * Use absolute paths in generated route imports.
+   * @default false
+   */
+  importRoutesUsingAbsolutePaths?: SchemaInput['importRoutesUsingAbsolutePaths']
+}
+
+/** Configuration after schema validation and default values. */
+export type ConfigOutput = z.output<typeof configSchema>
+export type Config = ConfigOutput
 
 type ResolveParams = {
   configDirectory: string
@@ -103,31 +210,35 @@ export function resolveConfigPath({ configDirectory }: ResolveParams) {
 }
 
 export function getConfig(
-  inlineConfig: Partial<Config> = {},
-  configDirectory?: string,
+  inlineConfig: ConfigInput = {},
+  configDirectory = process.cwd(),
 ): Config {
-  if (configDirectory === undefined) {
-    configDirectory = process.cwd()
-  }
   const configFilePathJson = resolveConfigPath({ configDirectory })
-  const exists = existsSync(configFilePathJson)
 
-  let config: Config
-
-  if (exists) {
-    // Parse file config (allows JSON regex-object form)
-    const fileConfigRaw = JSON.parse(readFileSync(configFilePathJson, 'utf-8'))
-
-    // Merge raw configs (inline overrides file), then parse once to apply defaults
-    // This ensures file config values aren't overwritten by inline defaults
-    const merged = {
-      ...fileConfigRaw,
-      ...inlineConfig,
-    }
-    config = configSchema.parse(merged)
-  } else {
-    config = configSchema.parse(inlineConfig)
+  if (!existsSync(configFilePathJson)) {
+    return parseConfig(inlineConfig, configDirectory)
   }
+
+  const fileConfigRaw: unknown = JSON.parse(
+    readFileSync(configFilePathJson, 'utf-8'),
+  )
+
+  // Apply defaults only after inline options have overridden file options.
+  return parseConfig(
+    {
+      ...(typeof fileConfigRaw === 'object' ? fileConfigRaw : undefined),
+      ...inlineConfig,
+    },
+    configDirectory,
+  )
+}
+
+/** Validate and normalize supplied options without loading `tsr.config.json`. */
+export function parseConfig(
+  options: unknown,
+  configDirectory = process.cwd(),
+): Config {
+  const config = configSchema.parse(options)
 
   // If typescript is disabled, make sure the generated route tree is a .js file
   if (config.disableTypes) {

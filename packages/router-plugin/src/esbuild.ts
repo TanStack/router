@@ -5,10 +5,14 @@ import { createRouterGeneratorPlugin } from './core/router-generator-plugin'
 import { unpluginRouterComposedFactory } from './core/router-composed-plugin'
 import { createRouterPluginContext } from './core/router-plugin-context'
 
-import type { CodeSplittingOptions, Config } from './core/config'
+import type {
+  CodeSplittingOptions,
+  Config,
+  ConfigInput,
+  ConfigOutput,
+  RouterPluginOptions,
+} from './core/config'
 import type { RouterPluginContext } from './core/router-plugin-context'
-
-type RouterPluginOptions = Partial<Config | (() => Config)> | undefined
 
 const defaultRouterPluginContext = createRouterPluginContext()
 
@@ -80,4 +84,10 @@ export {
   tanstackRouter,
 }
 
-export type { Config, CodeSplittingOptions, RouterPluginContext }
+export type {
+  CodeSplittingOptions,
+  Config,
+  ConfigInput,
+  ConfigOutput,
+  RouterPluginContext,
+}
