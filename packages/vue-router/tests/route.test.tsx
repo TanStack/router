@@ -1,4 +1,4 @@
-import { defineComponent, readonly, ref } from 'vue'
+import { defineComponent } from 'vue'
 import { cleanup, fireEvent, render, screen } from '@testing-library/vue'
 import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest'
 
@@ -109,68 +109,6 @@ test('notFound of a route API names its route', () => {
     isNotFound: true,
     routeId: '/posts',
   })
-})
-
-test('the links of a route start at its path, also when taken off it before its tree exists', async () => {
-  const root = createRootRoute()
-  const layout = createRoute({ getParentRoute: () => root, id: '_layout' })
-  const posts = createRoute({ getParentRoute: () => layout, path: 'posts' })
-  const details = createRoute({
-    getParentRoute: () => posts,
-    path: 'details',
-    component: Details,
-  })
-  const { Link } = posts
-  const { Link: ApiLink } = getRouteApi('/_layout/posts')
-  function Details() {
-    return (
-      <>
-        <Link to="./new">Route</Link>
-        <ApiLink to="./new">Route API</ApiLink>
-      </>
-    )
-  }
-  const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ['/posts/details'] }),
-    routeTree: root.addChildren([
-      layout.addChildren([posts.addChildren([details])]),
-    ]),
-  })
-  render(<RouterProvider router={router} />)
-
-  expect(await screen.findByText('Route')).toHaveAttribute('href', '/posts/new')
-  expect(screen.getByText('Route API')).toHaveAttribute('href', '/posts/new')
-})
-
-test('the link of a route in readonly state keeps its element', async () => {
-  const rootRoute = createRootRoute()
-  const indexRoute: AnyRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/',
-    component: defineComponent({
-      setup() {
-        const state = readonly({ route: indexRoute })
-        const count = ref(0)
-        return () => (
-          <>
-            <state.route.Link to="/">Index</state.route.Link>
-            <button onClick={() => count.value++}>Count {count.value}</button>
-          </>
-        )
-      },
-    }),
-  })
-  const router = createRouter({
-    routeTree: rootRoute.addChildren([indexRoute]),
-    history,
-  })
-  render(<RouterProvider router={router} />)
-  const link = await screen.findByText('Index')
-
-  fireEvent.click(screen.getByText('Count 0'))
-
-  expect(await screen.findByText('Count 1')).toBeInTheDocument()
-  expect(screen.getByText('Index')).toBe(link)
 })
 
 describe('onEnter event', () => {

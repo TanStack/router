@@ -1,5 +1,4 @@
 import { _createRouteClass, notFound } from '@tanstack/router-core'
-import { renderLink } from './link'
 import { useNavigate } from './useNavigate'
 import { useMatchField } from './useMatch'
 import { useRouter } from './useRouter'
@@ -24,7 +23,6 @@ import type { UseParamsRoute } from './useParams'
 import type { UseSearchRoute } from './useSearch'
 import type * as Solid from 'solid-js'
 import type { UseRouteContextRoute } from './useRouteContext'
-import type { LinkComponentRoute } from './link'
 
 declare module '@tanstack/router-core' {
   export interface ErrorBoundaryTypes {
@@ -57,21 +55,15 @@ declare module '@tanstack/router-core' {
     useLoaderDeps: UseLoaderDepsRoute<TId>
     useLoaderData: UseLoaderDataRoute<TId>
     useNavigate: (this: { id: string }) => UseNavigateResult<TFullPath>
-    Link: LinkComponentRoute<TFullPath>
   }
 }
-
-// A route API doesn't know its path. The router can be another one that does not
-// have the route, for example in a test.
-const useFullPath = (route: { id: string; fullPath?: string }): any =>
-  route.fullPath ?? useRouter().routesById[route.id]?.fullPath
 
 const fieldHook = (field?: keyof AnyRouteMatch) =>
   function (this: { id: string }, opts?: object): any {
     return useMatchField({ ...opts, from: this.id }, field)
   }
 
-class SolidRoute extends _createRouteClass({
+const SolidRoute = _createRouteClass({
   useMatch: fieldHook(),
   useRouteContext: fieldHook('context'),
   useSearch: fieldHook('search'),
@@ -79,14 +71,12 @@ class SolidRoute extends _createRouteClass({
   useLoaderDeps: fieldHook('loaderDeps'),
   useLoaderData: fieldHook('loaderData'),
   useNavigate() {
-    return useNavigate({ from: useFullPath(this) })
+    // A route API doesn't know its path. The router can be another one that
+    // does not have the route, for example in a test.
+    const from: any = this.fullPath ?? useRouter().routesById[this.id]?.fullPath
+    return useNavigate({ from })
   },
-}) {
-  // JSX calls a component without its route, so each route needs its own.
-  get Link() {
-    return (props: any) => renderLink(props, useFullPath(this))
-  }
-}
+})
 
 // These know their ID without a tree.
 const createRouteWithId = (options: { id: any }): any =>

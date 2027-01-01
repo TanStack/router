@@ -28,7 +28,6 @@ import {
   createRoute,
   createRouteMask,
   createRouter,
-  getRouteApi,
   notFound,
   redirect,
   retainSearchParams,
@@ -6740,12 +6739,13 @@ describe.each([{ basepath: '' }, { basepath: '/basepath' }])(
               <Link to=".." params={{ param: 'bar' }}>
                 Link to Parent with param:bar
               </Link>
-              <paramBRoute.Link
+              <Link
+                from={paramBRoute.fullPath}
                 to=".."
                 params={(prev) => ({ ...prev, param: 'bar' })}
               >
                 Link to Parent with param:bar functional
-              </paramBRoute.Link>
+              </Link>
             </>
           )
         },
@@ -7711,7 +7711,7 @@ describe('relative links to from route', () => {
 })
 
 describe('when on /posts/$postId and navigating to ../ with default `from` /posts', () => {
-  async function runTest(navigateVia: 'Route' | 'RouteApi') {
+  test('starts at `from`', async () => {
     const rootRoute = createRootRoute()
 
     const IndexComponent = () => {
@@ -7752,25 +7752,12 @@ describe('when on /posts/$postId and navigating to ../ with default `from` /post
     })
 
     const PostsComponent = () => {
-      const LinkViaRoute = () => (
-        <Link from={postsRoute.fullPath} to="../" data-testid="link-to-home">
-          To Home
-        </Link>
-      )
-
-      const LinkViaRouteApi = () => {
-        const RouteApiLink = getRouteApi('/_layout/posts').Link
-        return (
-          <RouteApiLink to="../" data-testid="link-to-home">
-            To Home
-          </RouteApiLink>
-        )
-      }
-
       return (
         <>
           <h1>Posts</h1>
-          {navigateVia === 'Route' ? <LinkViaRoute /> : <LinkViaRouteApi />}
+          <Link from={postsRoute.fullPath} to="../" data-testid="link-to-home">
+            To Home
+          </Link>
           <Outlet />
         </>
       )
@@ -7853,10 +7840,7 @@ describe('when on /posts/$postId and navigating to ../ with default `from` /post
 
     expect(await screen.findByTestId('index-heading')).toBeInTheDocument()
     expect(window.location.pathname).toEqual('/')
-  }
-
-  test('Route', () => runTest('Route'))
-  test('RouteApi', () => runTest('RouteApi'))
+  })
 })
 
 describe('rewrite', () => {

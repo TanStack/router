@@ -1,9 +1,7 @@
 import { _createRouteClass, notFound } from '@tanstack/router-core'
-import React from 'react'
 import { useNavigate } from './useNavigate'
 import { useMatchField } from './useMatch'
 import { useRouter } from './useRouter'
-import { Link } from './link'
 import type {
   AnyRouteMatch,
   CreateFileRouteFn,
@@ -18,13 +16,13 @@ import type {
   NotFoundRouteProps,
   UseNavigateResult,
 } from '@tanstack/router-core'
+import type * as React from 'react'
 import type { UseLoaderDataRoute } from './useLoaderData'
 import type { UseMatchRoute } from './useMatch'
 import type { UseLoaderDepsRoute } from './useLoaderDeps'
 import type { UseParamsRoute } from './useParams'
 import type { UseSearchRoute } from './useSearch'
 import type { UseRouteContextRoute } from './useRouteContext'
-import type { LinkComponentRoute } from './link'
 
 declare module '@tanstack/router-core' {
   export interface UpdatableRouteOptionsExtensions {
@@ -53,30 +51,15 @@ declare module '@tanstack/router-core' {
     useLoaderDeps: UseLoaderDepsRoute<TId>
     useLoaderData: UseLoaderDataRoute<TId>
     useNavigate: (this: { id: string }) => UseNavigateResult<TFullPath>
-    Link: LinkComponentRoute<TFullPath>
   }
 }
-
-// A route API doesn't know its path. The router can be another one that does not
-// have the route, for example in a test.
-const useFullPath = (route: { id: string; fullPath?: string }): any =>
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- static per object
-  route.fullPath ?? useRouter().routesById[route.id]?.fullPath
 
 const fieldHook = (field?: keyof AnyRouteMatch) =>
   function (this: { id: string }, opts?: object): any {
     return useMatchField({ ...opts, from: this.id }, field)
   }
 
-// JSX calls a component without its route, so every route needs its own link.
-const createRouteLink = (route: { id: string; fullPath?: string }) =>
-  React.forwardRef((props: any, ref: any) => (
-    <Link ref={ref} from={useFullPath(route) as never} {...props} />
-  ))
-
-const routeLinks: Record<string, ReturnType<typeof createRouteLink>> = {}
-
-class ReactRoute extends _createRouteClass({
+const ReactRoute = _createRouteClass({
   useMatch: fieldHook(),
   useRouteContext: fieldHook('context'),
   useSearch: fieldHook('search'),
@@ -84,20 +67,14 @@ class ReactRoute extends _createRouteClass({
   useLoaderDeps: fieldHook('loaderDeps'),
   useLoaderData: fieldHook('loaderData'),
   useNavigate() {
-    return useNavigate({ from: useFullPath(this) })
+    // A route API doesn't know its path. The router can be another one that
+    // does not have the route, for example in a test.
+    const from: any =
+      // eslint-disable-next-line react-hooks/rules-of-hooks -- static per object
+      this.fullPath ?? useRouter().routesById[this.id]?.fullPath
+    return useNavigate({ from })
   },
-}) {
-  // React replaces the element of a link that is a new component. By ID, so that
-  // copies of a route have the same link, also if they can't be changed.
-  get Link() {
-    return this.id
-      ? (routeLinks[this.id] ??= createRouteLink({
-          id: this.id,
-          fullPath: this.fullPath,
-        }))
-      : createRouteLink(this)
-  }
-}
+})
 
 // These know their ID without a tree.
 const createRouteWithId = (options: { id: any }): any =>

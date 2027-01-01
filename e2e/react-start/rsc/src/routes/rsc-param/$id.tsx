@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import {
   CompositeComponent,
@@ -134,7 +134,8 @@ function RscParamIdComponent() {
           <span style={clientStyles.badge}>CLIENT NAV</span>
         </div>
 
-        <Route.Link
+        <Link
+          from={Route.fullPath}
           to="/rsc-param/$id"
           params={{ id: id === 'alpha' ? 'bravo' : 'alpha' }}
           data-testid="rsc-param-next-link"
@@ -149,7 +150,7 @@ function RscParamIdComponent() {
           }}
         >
           Navigate to id={id === 'alpha' ? 'bravo' : 'alpha'}
-        </Route.Link>
+        </Link>
       </div>
 
       {Renderable}

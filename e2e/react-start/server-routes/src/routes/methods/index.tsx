@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/methods/')({
   component: RouteComponent,
@@ -9,9 +9,9 @@ function RouteComponent() {
     <div className="p-8">
       <ul className="list-disc p-4">
         <li>
-          <Route.Link to="./only-any">
+          <Link from={Route.fullPath} to="./only-any">
             Server Route only has ANY handler
-          </Route.Link>
+          </Link>
         </li>
       </ul>
     </div>

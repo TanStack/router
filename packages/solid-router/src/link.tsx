@@ -46,7 +46,7 @@ type LinkParts = [
   ref?: (element: Element) => void,
 ]
 
-function createLinkParts(options: ElementProps, from?: string): LinkParts {
+function createLinkParts(options: ElementProps): LinkParts {
   const router = useRouter()
 
   const getDestination = () => {
@@ -54,7 +54,6 @@ function createLinkParts(options: ElementProps, from?: string): LinkParts {
     for (const key of NAVIGATION_KEYS) {
       dest[key] = options[key]
     }
-    dest.from ??= from
     return dest
   }
 
@@ -64,7 +63,7 @@ function createLinkParts(options: ElementProps, from?: string): LinkParts {
       router,
       // The router copies options with an `href`. That would create the
       // children a second time.
-      (from || options.href ? getDestination() : options) as any,
+      (options.href ? getDestination() : options) as any,
       options,
       router.stores.location.get(),
     )
@@ -501,26 +500,6 @@ export type LinkComponent<
   props: LinkComponentProps<TComp, TRouter, TFrom, TTo, TMaskFrom, TMaskTo>,
 ) => Solid.JSX.Element
 
-export interface LinkComponentRoute<
-  in out TDefaultFrom extends string = string,
-> {
-  defaultFrom: TDefaultFrom;
-  <
-    TRouter extends AnyRouter = RegisteredRouter,
-    const TTo extends string | undefined = undefined,
-    const TMaskTo extends string = '',
-  >(
-    props: LinkComponentProps<
-      'a',
-      TRouter,
-      this['defaultFrom'],
-      TTo,
-      this['defaultFrom'],
-      TMaskTo
-    >,
-  ): Solid.JSX.Element
-}
-
 export function createLink<const TComp>(
   Comp: Constrain<TComp, any, (props: CreateLinkProps) => Solid.JSX.Element>,
 ): LinkComponent<TComp> {
@@ -569,10 +548,9 @@ export function createLink<const TComp>(
   }
 }
 
-/** The `Link` of a route passes the path that it starts from. */
-export function renderLink(props: ElementProps, from?: string) {
+export const Link = ((props: ElementProps) => {
   const router = useRouter()
-  const parts = createLinkParts(props, from)
+  const parts = createLinkParts(props)
   const children = getChildren(props, parts)
   if (isServer ?? router.isServer) {
     const anchorProps = getAnchorProps(props, parts)
@@ -584,10 +562,7 @@ export function renderLink(props: ElementProps, from?: string) {
       {children()}
     </a>
   )
-}
-
-export const Link = ((props: ElementProps) =>
-  renderLink(props)) as LinkComponent<'a'>
+}) as LinkComponent<'a'>
 
 export type LinkOptionsFnOptions<
   TOptions,

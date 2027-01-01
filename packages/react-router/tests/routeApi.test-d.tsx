@@ -128,11 +128,6 @@ describe('getRouteApi', () => {
       (typeof invoiceRoute)['redirect']
     >()
   })
-  test('Link', () => {
-    const Link = invoiceRouteApi.Link
-    expectTypeOf(Link).toEqualTypeOf<(typeof invoiceRoute)['Link']>()
-    expectTypeOf(Link.defaultFrom).toEqualTypeOf<'/invoices/$invoiceId'>()
-  })
 })
 
 describe('createRoute', () => {
@@ -219,6 +214,5 @@ describe('root routes and classes', () => {
     expectTypeOf<
       ExtractDefaultFrom<ReturnType<typeof typedRootRoute.useNavigate>>
     >().toEqualTypeOf<'/'>()
-    expectTypeOf(typedRootRoute.Link.defaultFrom).toEqualTypeOf<'/'>()
   })
 })
