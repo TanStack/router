@@ -1,4 +1,5 @@
 import { writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { normalizePath } from 'vite'
 import { dirname, relative } from 'pathe'
 
@@ -366,7 +367,8 @@ export function importProtectionPlugin(
     const startedAt = perf ? performance.now() : 0
     try {
       const map = getCombinedSourcemap()
-      if (map) {
+      // (empty if a transform returned no map, see `findLocationInFile`)
+      if (map?.mappings) {
         result.map = map
         perf?.count(`sourcemap.captured.${reason}`)
       }
@@ -487,17 +489,25 @@ export function importProtectionPlugin(
     addImporterRelativeSourceCandidates(sourceCandidates, importer, resolved)
 
     if (!info.importerLoc) {
-      const loc = await resolveImporterLocation(
+      const inFile = await findLocationInFile(
         provider,
-        env,
         envType,
         importer,
         sourceCandidates,
       )
+      const loc =
+        inFile?.loc ??
+        (await resolveImporterLocation(
+          provider,
+          env,
+          envType,
+          importer,
+          sourceCandidates,
+        ))
       if (loc) {
         info.importerLoc = loc
         info.snippet = buildCodeSnippet(
-          provider,
+          inFile?.provider ?? provider,
           importer,
           loc,
           undefined,
@@ -529,6 +539,64 @@ export function importProtectionPlugin(
     if (perf) {
       perf.time('violation.enrich', startedAt)
     }
+  }
+
+  /**
+   * Finds the location in the importer's file if its module has no source map:
+   * Vite generates none for TypeScript and JSX in builds without
+   * `build.sourcemap`. The returned provider has the file's code.
+   */
+  async function findLocationInFile(
+    provider: TransformResultProvider,
+    envType: 'client' | 'server',
+    importer: string,
+    sourceCandidates: Iterable<string>,
+  ): Promise<{ loc: Loc; provider: TransformResultProvider } | undefined> {
+    const result = provider.getTransformResult(importer)
+    if (!result || result.map) {
+      return undefined
+    }
+
+    const filename = normalizeFilePath(importer)
+    let code: string
+    try {
+      code = await readFile(filename, 'utf8')
+    } catch {
+      // A virtual module
+      return undefined
+    }
+
+    const fileResult: TransformResult = {
+      code,
+      filename,
+      map: undefined,
+      originalCode: code,
+    }
+    const fileProvider: TransformResultProvider = {
+      getTransformResult: () => fileResult,
+    }
+    const importLocCache = new ImportLocCache()
+    for (const candidate of sourceCandidates) {
+      const loc =
+        findOriginalUsageLocation(
+          fileProvider,
+          importer,
+          candidate,
+          envType,
+          config.root,
+        ) ||
+        (await findImportStatementLocationFromTransformed(
+          fileProvider,
+          importer,
+          candidate,
+          importLocCache,
+          importSpecifierLocationIndex.find,
+        ))
+      if (loc) {
+        return { loc, provider: fileProvider }
+      }
+    }
+    return undefined
   }
 
   async function resolveImporterLocation(

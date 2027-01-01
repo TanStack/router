@@ -273,12 +273,15 @@ import/export syntax rather than attempting a second import parser.
 - It calls `this.getCombinedSourcemap()` only for diagnostic candidates or a
   confirmed dev mock file violation found during the transform import-resolution loop.
 - It stores the map on the cached `TransformResult` when capture succeeds.
-- It ignores capture failures; diagnostics then fall back to transformed-code
-  locations and snippets when possible.
+- It ignores an empty map. Vite generates no maps for TypeScript and JSX in
+  builds without `build.sourcemap`, which leaves the composed map empty.
+- It ignores capture failures; diagnostics then fall back to the importer's
+  file, and to transformed-code locations and snippets when that has no match.
 - It records perf counters by reason, currently `candidate` and `devViolation`.
 
-The adapter does not read original files from disk for diagnostics. Original
-source text comes only from the code and sourcemaps that reach this plugin.
+Original source text comes from the code and sourcemaps that reach this plugin.
+Only when a violation is reported for an importer without a captured map does
+`findLocationInFile()` read that importer from disk.
 
 ## Original Code And Snippets
 
@@ -301,6 +304,11 @@ statement. The lookup order is:
 1. First post-compile usage of the denied binding, mapped through the sourcemap.
 2. Original-source unsafe usage from `sourcesContent`, excluding compiler-safe boundary callbacks.
 3. Transformed import-statement location, mapped through the sourcemap.
+
+For an importer without a map, `findLocationInFile()` first looks for 2, then for
+the import statement, in the importer's file. Its snippet comes from that file
+too. Generated positions are used only when the file has no match, such as a
+virtual module.
 
 Before lookup, enrichment builds multiple source candidates from the original
 specifier, resolved paths, root-relative paths, extensionless paths, and
