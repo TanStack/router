@@ -53,6 +53,7 @@ describe('disableCsrfMiddlewareWarning plugin config', () => {
       inlineCssEnabled: false,
       staticNodeEnv: true,
       disableCsrfMiddlewareWarning: true,
+      inlineEntryImport: true,
     })
 
     expect(define['process.env.TSS_DISABLE_CSRF_MIDDLEWARE_WARNING']).toBe(

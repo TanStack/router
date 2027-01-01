@@ -18,6 +18,7 @@ import {
   SSR_SERIALIZATION_SCOPE_ID,
   createHydrationScripts,
 } from './hydrationScripts'
+import { addInlineEntryImport } from './inlineEntryImport'
 import { dehydrateSsrMatchId } from './ssr-match-id'
 import { disposeSsrResponse } from './handlerCallback'
 import { defaultStreaming } from './streaming'
@@ -368,12 +369,15 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
   streaming,
   manifest,
   getRequestAssets,
+  inlineEntryImport,
 }: {
   router: TRouter
   request?: Request
   streaming?: SsrStreamingOption<TRouter>
   manifest: ServerManifest | undefined
   getRequestAssets?: () => ManifestRouteAssets | undefined
+  /** See `inlineEntryImport.ts`. */
+  inlineEntryImport?: boolean
 }) {
   // Inline CSS joining and route filtering depend only on matched route ids,
   // so keep that immutable preparation request-local. Request assets can be
@@ -703,8 +707,19 @@ export function attachRouterServerSsrUtils<TRouter extends AnyRouter>({
       hydrationScripts.disableHydration()
       dehydrationPhase = 'disabled'
     },
-    takeInitialHydrationScriptTags:
-      hydrationScripts.takeInitialHydrationScriptTags,
+    takeInitialHydrationScriptTags() {
+      const tags = hydrationScripts.takeInitialHydrationScriptTags()
+      // A document that is sent in one piece doesn't hold its entry back.
+      if (
+        tags &&
+        inlineEntryImport &&
+        (tags.boundary ||
+          (request && (streamRender ??= defaultStreaming(request))))
+      ) {
+        addInlineEntryImport(tags, manifest)
+      }
+      return tags
+    },
     cleanup() {
       // Guard against multiple/reentrant cleanup calls. A listener could call
       // cleanup() again indirectly; snapshot + clear before invoking so each

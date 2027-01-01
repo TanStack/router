@@ -223,6 +223,9 @@ export const tanstackStartOptionsObjectSchema = z.object({
     .object({
       entry: z.string().optional(),
       base: z.string().optional().default('/_build'),
+      // An internal switch, left out of the docs on purpose. It is explained in
+      // `inlineEntryImport.ts` in router-core.
+      inlineEntryImport: z.boolean().optional().default(true),
     })
     .optional()
     .prefault({}),
