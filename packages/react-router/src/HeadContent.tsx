@@ -18,17 +18,16 @@ export interface HeadContentProps {
  */
 export function HeadContent(props: HeadContentProps) {
   const tags = useTags(props.assetCrossOrigin)
-  const router = useRouter()
-  const nonce = router.options.ssr?.nonce
 
-  if (isServer ?? router.isServer) {
-    return renderServerAssets(tags, nonce)
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- condition is static
+  if (isServer ?? useRouter().isServer) {
+    return renderServerAssets(tags)
   }
 
   return (
     <>
       {tags.map((tag) => (
-        <Asset {...tag} key={`tsr-meta-${JSON.stringify(tag)}`} nonce={nonce} />
+        <Asset {...tag} key={JSON.stringify(tag)} />
       ))}
     </>
   )

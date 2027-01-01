@@ -210,7 +210,7 @@ All routing components from `@tanstack/solid-router` work in Start:
 - `<Outlet>` — renders matched child route
 - `<Link>` — type-safe navigation
 - `<Navigate>` — declarative redirect
-- `<HeadContent>` — renders head tags via `@solidjs/meta` (must be in `<body>` — uses portals to inject into `<head>`)
+- `<HeadContent>` — keeps the head tags of the matched routes in `<head>` (must be in `<body>`: Solid does not hydrate the content of `<head>`)
 - `<Scripts>` — renders body scripts (must be in `<body>`)
 - `<Await>` — renders deferred data with `<Suspense>`
 - `<ClientOnly>` — renders children only after hydration

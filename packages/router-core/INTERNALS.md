@@ -97,8 +97,9 @@ resource ownership, and a promise settling is not permission to publish.
   state, history, cache operations, and entry points into loading.
 - `src/stores.ts` holds the status, the locations and the two lists of visible
   matches.
-- `src/link-state.ts` derives what a link shows and `src/blocker.ts` implements
-  `useBlocker`, for all frameworks.
+- `src/link-state.ts` derives what a link shows, `src/blocker.ts` implements
+  `useBlocker`, and `src/head.ts` builds the tags of the document, each for all
+  frameworks.
 - `src/load-client.ts` owns client planning, transactions, preloads, loader
   flights, lazy route and component readiness, reduction, pending presentation,
   background reloads, commits, and hydration reconstruction.
@@ -234,6 +235,42 @@ start with the location that the document was rendered for
 (`_getDocumentLocation`) and change to the current one when they are hydrated,
 which can be after a navigation. A server knows neither a hash nor what a mask
 hides.
+
+### Head tags and scripts
+
+`getHeadTags` builds the tags of the document head from the matches up to the
+asset cutoff, `getSsrBodyScriptParts` the ones of `<Scripts />`.
+
+React hydrates the document and renders these elements itself. Solid and Vue do
+not hydrate the head: there `createTagUpdater` takes over the elements that the
+server rendered for the page, adds new ones and removes those of a page that is
+left. The server writes a hash of every tag into its element (`data-tsr-tag`),
+and the browser finds the element by it. Neither its place nor its attributes
+would do: other scripts insert elements into the head, a script of the page can
+adapt a tag to the visitor before the page hydrates, and the browser hides nonces
+on a page with a content security policy.
+
+Only the first update of `HeadContent` removes what the server rendered and no
+updater uses, because the browser renders it differently. When `HeadContent`
+leaves, an error view replaces the whole document. The stylesheets of the server
+stay for its `HeadContent`.
+
+While a component replaces another one, both can ask for the same tag. They share
+its element: `elements` has it by its tag, `_users` counts the updaters that need
+it, and the last one removes it. Within one updater every tag has its own
+element. An element that something else has removed from the document is replaced.
+
+A stylesheet of the manifest that the server rendered stays until the document is
+closed. The module loader of the bundler does not add a stylesheet that is in the
+document already, so another page that uses the same file would lose its styles.
+
+A script runs when it is added to the document, so the updater adds scripts when
+the page is there. `injectScript` first looks for the same script, therefore the
+updater removes the tags that are gone before it adds others. The type of an
+existing script does not count: tools that ask visitors for their consent change
+it so that the script does not run. `injectScript` must not create an element for
+this comparison: a page that enforces Trusted Types throws when a script gets a
+URL from a string.
 
 ### Errors during rendering
 

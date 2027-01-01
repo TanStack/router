@@ -270,17 +270,19 @@ describe('HeadContent SSR rendering', () => {
         />
         <Asset
           tag="link"
-          attrs={{ rel: 'stylesheet', href: '/bench.css' }}
-          nonce="bench-nonce"
+          attrs={{
+            rel: 'stylesheet',
+            href: '/bench.css',
+            nonce: 'bench-nonce',
+          }}
         />
-        <Asset tag="style" attrs={{ id: 'bench-style' }} nonce="bench-nonce">
+        <Asset tag="style" attrs={{ id: 'bench-style', nonce: 'bench-nonce' }}>
           {'.bench{color:red}'}
         </Asset>
         <Asset
           tag="style"
-          attrs={{ id: 'bench-inline' }}
+          attrs={{ id: 'bench-inline', nonce: 'bench-nonce' }}
           inlineCss
-          nonce="bench-nonce"
         >
           {'.inline{color:blue}'}
         </Asset>

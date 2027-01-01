@@ -120,7 +120,7 @@ Notice the `Scripts` component at the bottom. This is used to load all of the cl
 
 The `HeadContent` component is used to render the head, title, meta, link, and head-related script tags of the document.
 
-It should be **rendered in the `<head>` tag of your root route's layout.**
+It should be **rendered in the `<body>` tag of your root route's layout.** It adds the tags to the `<head>`, whose content Solid does not hydrate.
 
 ## The Outlet Component
 

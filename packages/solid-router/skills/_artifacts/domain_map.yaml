@@ -10,7 +10,7 @@ library:
   repository: 'https://github.com/TanStack/router'
   description: >-
     Solid bindings for TanStack Router. Accessor<T> returns,
-    Solid primitives, createLink, @solidjs/meta head management.
+    Solid primitives, createLink, head management.
   primary_framework: 'solid'
 
 domains:
@@ -19,7 +19,7 @@ domains:
     description: >-
       Solid-specific components, hooks, and primitives for
       TanStack Router. Accessor-based returns, createLink,
-      and @solidjs/meta integration.
+      and head management.
 
 skills:
   - name: 'Solid Router'
@@ -27,7 +27,7 @@ skills:
     domain: 'solid-router-bindings'
     description: >-
       Solid bindings for TanStack Router. Accessor<T> returns,
-      Solid primitives, createLink, @solidjs/meta head management.
+      Solid primitives, createLink, head management.
     type: framework
     packages:
       - '@tanstack/solid-router'
@@ -36,11 +36,11 @@ skills:
       - Accessor<T> return types
       - createLink component factory
       - Solid primitives integration
-      - '@solidjs/meta head management'
+      - Head management
     tasks:
       - 'Set up TanStack Router in a Solid app'
       - 'Create type-safe links with createLink'
-      - 'Manage document head with @solidjs/meta'
+      - 'Manage document head with HeadContent'
     failure_modes:
       - mistake: 'Unwrapping accessors incorrectly'
         mechanism: >-

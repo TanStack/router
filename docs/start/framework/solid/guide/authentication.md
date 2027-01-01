@@ -156,6 +156,7 @@ import {
   Outlet,
   Scripts,
 } from '@tanstack/solid-router'
+import { HydrationScript } from 'solid-js/web'
 import type { JSX } from 'solid-js'
 import { getCurrentUserFn } from '../server/auth'
 
@@ -170,9 +171,10 @@ function RootDocument({ children }: { children: JSX.Element }) {
   return (
     <html>
       <head>
-        <HeadContent />
+        <HydrationScript />
       </head>
       <body>
+        <HeadContent />
         {children}
         <Scripts />
       </body>

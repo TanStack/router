@@ -1,3 +1,4 @@
+import { Profiler } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import ReactDOMServer from 'react-dom/server'
@@ -67,6 +68,37 @@ test.each([
   },
 )
 
+test.each(['application/json', 'application/ld+json'])(
+  'a script of type %s renders once when it hydrates',
+  (type) => {
+    const onRender = vi.fn()
+    const app = (isServer: boolean) => (
+      <RouterContextProvider
+        router={createRouter({
+          routeTree: createRootRoute(),
+          history: createMemoryHistory(),
+          isServer,
+        })}
+      >
+        <Profiler id="script" onRender={onRender}>
+          <Asset tag="script" attrs={{ type }}>
+            {'{"value":1}'}
+          </Asset>
+        </Profiler>
+      </RouterContextProvider>
+    )
+    const container = document.createElement('div')
+    document.body.append(container)
+    container.innerHTML = ReactDOMServer.renderToString(app(true))
+    const script = container.firstChild
+    expect(script?.textContent).toBe('{"value":1}')
+
+    render(app(false), { container, hydrate: true })
+    expect(container.firstChild).toBe(script)
+    expect(onRender).toHaveBeenCalledTimes(1)
+  },
+)
+
 test.each([undefined, '/asset.js'])(
   'injects and cleans up executable scripts with src=%s',
   (src) => {
@@ -108,6 +140,102 @@ test.each([undefined, '/asset.js'])(
     expect(script).not.toBeInTheDocument()
   },
 )
+
+test.each([
+  ['an inline script', {}, 'void 0'],
+  ['an external script', { src: '/asset.js' }, undefined],
+])(
+  '%s of the server does not run again when the page hydrates',
+  (_name, attrs, children) => {
+    const app = (isServer: boolean) => (
+      <RouterContextProvider
+        router={createRouter({
+          routeTree: createRootRoute(),
+          history: createMemoryHistory(),
+          isServer,
+        })}
+      >
+        <Asset tag="script" attrs={attrs}>
+          {children}
+        </Asset>
+      </RouterContextProvider>
+    )
+    const container = document.createElement('div')
+    document.body.append(container)
+    container.innerHTML = ReactDOMServer.renderToString(app(true))
+    expect(container.querySelector('script')).not.toBeNull()
+
+    render(app(false), { container, hydrate: true })
+    // React removes the element. Another one would run.
+    expect(container.innerHTML).toBe('')
+    expect(document.querySelectorAll('script')).toHaveLength(0)
+  },
+)
+
+test('a script can change between code and data', () => {
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory(),
+  })
+  const app = (type: string | undefined) => (
+    <RouterContextProvider router={router}>
+      <Asset tag="script" attrs={{ src: '/consent.js', type }} />
+    </RouterContextProvider>
+  )
+  const executable = () =>
+    document.querySelectorAll('script[src="/consent.js"]:not([type])')
+  const { rerender, unmount } = render(app('text/plain'))
+  expect(document.querySelectorAll('script[src="/consent.js"]')).toHaveLength(1)
+  expect(executable()).toHaveLength(0)
+  rerender(app(undefined))
+  expect(executable()).toHaveLength(1)
+  rerender(app('text/plain'))
+  expect(executable()).toHaveLength(0)
+  rerender(app(undefined))
+  expect(executable()).toHaveLength(1)
+  unmount()
+  expect(executable()).toHaveLength(0)
+})
+
+test('a script that a tool has blocked does not run when the page hydrates', () => {
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory(),
+  })
+  // Tools that ask visitors for their consent change the type.
+  document.head.innerHTML =
+    '<script async type="text/plain" src="/tracking.js"></script>'
+  const [blocked] = document.scripts
+  const container = document.createElement('div')
+  try {
+    render(
+      <RouterContextProvider router={router}>
+        <Asset tag="script" attrs={{ src: '/tracking.js', async: true }} />
+      </RouterContextProvider>,
+      { container, hydrate: true },
+    )
+    expect([...document.scripts]).toEqual([blocked])
+  } finally {
+    document.head.innerHTML = ''
+  }
+})
+
+test('an executable script reports that it has loaded', () => {
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory(),
+  })
+  const onLoad = vi.fn()
+  render(
+    <RouterContextProvider router={router}>
+      <Asset tag="script" attrs={{ src: '/asset.js', onLoad }} />
+    </RouterContextProvider>,
+  )
+  document.head
+    .querySelector('[src="/asset.js"]')!
+    .dispatchEvent(new Event('load'))
+  expect(onLoad).toHaveBeenCalledTimes(1)
+})
 
 test.each(['/asset.js', '//cdn.example.com/asset.js', 'http://['])(
   'reuses existing executable scripts with src=%s',
@@ -165,6 +293,31 @@ test.each([undefined, '', '/asset.js'])(
     }
   },
 )
+
+test('reuses an inline script whose nonce the browser hides', () => {
+  // The browser does this on a page with a CSP header.
+  const existing = document.createElement('script')
+  existing.setAttribute('nonce', '')
+  existing.textContent = 'void 0'
+  document.head.appendChild(existing)
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory(),
+  })
+
+  try {
+    render(
+      <RouterContextProvider router={router}>
+        <Asset tag="script" attrs={{ nonce: 'asset-nonce' }}>
+          void 0
+        </Asset>
+      </RouterContextProvider>,
+    )
+    expect(Array.from(document.scripts)).toEqual([existing])
+  } finally {
+    existing.remove()
+  }
+})
 
 test('renders script assets on the server without hoisting when preventScriptHoist is set', () => {
   const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -249,8 +402,11 @@ test('renders non-script head assets directly on the server with precedence, non
             />
             <Asset
               tag="link"
-              attrs={{ rel: 'stylesheet', href: '/default-precedence.css' }}
-              nonce="ssr-nonce"
+              attrs={{
+                rel: 'stylesheet',
+                href: '/default-precedence.css',
+                nonce: 'ssr-nonce',
+              }}
             />
             <Asset
               tag="link"
@@ -258,18 +414,16 @@ test('renders non-script head assets directly on the server with precedence, non
                 rel: 'stylesheet',
                 href: '/custom-precedence.css',
                 precedence: 'high',
+                nonce: 'ssr-nonce',
               }}
-              nonce="ssr-nonce"
             />
             <Asset
               tag="link"
-              attrs={{ rel: 'icon', href: '/favicon.ico' }}
-              nonce="ssr-nonce"
+              attrs={{ rel: 'icon', href: '/favicon.ico', nonce: 'ssr-nonce' }}
             />
             <Asset
               tag="style"
-              attrs={{ id: 'regular-style' }}
-              nonce="ssr-nonce"
+              attrs={{ id: 'regular-style', nonce: 'ssr-nonce' }}
             >
               {'.regular{color:red}'}
             </Asset>
@@ -282,17 +436,15 @@ test('renders non-script head assets directly on the server with precedence, non
             />
             <Asset
               tag="style"
-              attrs={{ id: 'inline-css-style' }}
+              attrs={{ id: 'inline-css-style', nonce: 'ssr-nonce' }}
               inlineCss
-              nonce="ssr-nonce"
             >
               {'.inline{color:blue}'}
             </Asset>
             <Asset
               tag="style"
-              attrs={{ id: 'inline-css-placeholder' }}
+              attrs={{ id: 'inline-css-placeholder', nonce: 'ssr-nonce' }}
               inlineCss
-              nonce="ssr-nonce"
             />
           </head>
           <body />
@@ -364,46 +516,6 @@ test('renders non-script Asset outside RouterContextProvider without warning', (
   } finally {
     warnSpy.mockRestore()
   }
-})
-
-test('uses the top-level nonce for links and styles instead of attrs.nonce', () => {
-  const router = createRouter({
-    routeTree: createRootRoute(),
-    history: createMemoryHistory(),
-    isServer: true,
-  })
-
-  const html = ReactDOMServer.renderToString(
-    <RouterContextProvider router={router}>
-      <Asset
-        tag="link"
-        attrs={{ rel: 'stylesheet', href: '/a.css', nonce: 'attrs-nonce' }}
-        nonce="prop-nonce"
-      />
-      <Asset
-        tag="style"
-        attrs={{ id: 's-override', nonce: 'attrs-nonce' }}
-        nonce="prop-nonce"
-      >
-        {'.a{color:red}'}
-      </Asset>
-      <Asset
-        tag="link"
-        attrs={{ rel: 'stylesheet', href: '/b.css', nonce: 'attrs-only' }}
-      />
-    </RouterContextProvider>,
-  )
-
-  const doc = new DOMParser().parseFromString(html, 'text/html')
-
-  const linkOverride = doc.head.querySelector('link[href="/a.css"]')
-  expect(linkOverride?.getAttribute('nonce')).toBe('prop-nonce')
-
-  const styleOverride = doc.head.querySelector('style#s-override')
-  expect(styleOverride?.getAttribute('nonce')).toBe('prop-nonce')
-
-  const linkAttrsOnly = doc.head.querySelector('link[href="/b.css"]')
-  expect(linkAttrsOnly?.hasAttribute('nonce')).toBe(false)
 })
 
 test('reusing script attributes does not carry over preventScriptHoist between renders', () => {

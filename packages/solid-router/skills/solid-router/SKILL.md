@@ -7,7 +7,7 @@ description: >-
   useRouteContext, useBlocker, useCanGoBack, Link, Navigate,
   Outlet, CatchBoundary, ErrorComponent. Solid-specific patterns
   with Accessor<T> returns, createSignal/createMemo/createEffect,
-  Show/Switch/Match/Dynamic, and @solidjs/meta for head management.
+  Show/Switch/Match/Dynamic, and HeadContent for head management.
 metadata:
   type: framework
   library: tanstack-router
@@ -369,18 +369,20 @@ import { ClientOnly } from '@tanstack/solid-router'
 
 ### Head Management
 
-Uses `@solidjs/meta` under the hood:
+`HeadContent` keeps the tags of the matched routes in `<head>`. Render it in `<body>`: Solid does not hydrate the content of `<head>`.
 
 ```tsx
 import { HeadContent, Scripts } from '@tanstack/solid-router'
+import { HydrationScript } from 'solid-js/web'
 
 function RootDocument(props) {
   return (
     <html>
       <head>
-        <HeadContent />
+        <HydrationScript />
       </head>
       <body>
+        <HeadContent />
         {props.children}
         <Scripts />
       </body>

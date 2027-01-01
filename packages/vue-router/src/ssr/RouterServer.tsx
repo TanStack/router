@@ -1,23 +1,11 @@
 import * as Vue from 'vue'
-import { Asset } from '../Asset'
-import { useTags } from '../headContentUtils'
 import { RouterProvider } from '../RouterProvider'
-import { provideRouter } from '../routerContext'
-import { Scripts } from '../Scripts'
-import type { AnyRouter, RouterManagedTag } from '@tanstack/router-core'
+import type { AnyRouter } from '@tanstack/router-core'
 
-const ServerHeadContent = Vue.defineComponent({
-  name: 'ServerHeadContent',
-  setup() {
-    const getTags = useTags()
+// As in `RouterClient`: it is a part of what `Vue.useId()` returns.
+const App = Vue.defineAsyncComponent(() => Promise.resolve(RouterProvider))
 
-    return () =>
-      getTags().map((tag: RouterManagedTag) =>
-        Vue.h(Asset, { key: tag.tag + (tag as any).id, ...tag }),
-      )
-  },
-})
-
+/** The app for the server. Its root route renders the document with `<Html>`. */
 export const RouterServer = Vue.defineComponent({
   name: 'RouterServer',
   props: {
@@ -26,28 +14,5 @@ export const RouterServer = Vue.defineComponent({
       required: true,
     },
   },
-  setup(props) {
-    provideRouter(props.router)
-    return () =>
-      Vue.h('html', null, [
-        Vue.h('head', null, [Vue.h(ServerHeadContent)]),
-        Vue.h('body', null, [
-          Vue.h('div', { id: '__app' }, [
-            Vue.h(
-              RouterProvider,
-              {
-                router: props.router,
-              },
-              {
-                innerWrap: (innerProps: { children: any }) => [
-                  Vue.h(ServerHeadContent),
-                  innerProps.children,
-                  Vue.h(Scripts),
-                ],
-              },
-            ),
-          ]),
-        ]),
-      ])
-  },
+  setup: (props) => () => <App router={props.router} />,
 })

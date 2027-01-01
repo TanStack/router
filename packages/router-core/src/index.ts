@@ -110,8 +110,14 @@ export type {
   ScriptFormat,
 } from './manifest'
 export {
+  createTagUpdater as _createTagUpdater,
+  getHeadTags as _getHeadTags,
+  injectScript as _injectScript,
+  isDataScript as _isDataScript,
+  renderTags as _renderTags,
+} from './head'
+export {
   DEV_STYLES_ATTR,
-  appendUniqueUserTags,
   createInlineCssStyleAsset,
   getAssetCrossOrigin,
   getManifestScriptFormat,
