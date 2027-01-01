@@ -32,6 +32,7 @@ export type UseMatchRoute<out TFrom> = <
   TSelected = unknown,
   TThrow extends boolean = true,
 >(
+  this: { id: string },
   opts?: UseMatchBaseOptions<TRouter, TFrom, true, TThrow, TSelected>,
 ) => Solid.Accessor<
   ThrowOrOptional<UseMatchResult<TRouter, TFrom, true, TSelected>, TThrow>

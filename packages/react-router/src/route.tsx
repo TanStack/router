@@ -1,38 +1,21 @@
-import {
-  BaseRootRoute,
-  BaseRoute,
-  BaseRouteApi,
-  _bindHooksOnRead,
-} from '@tanstack/router-core'
+import { _createRouteClass, notFound } from '@tanstack/router-core'
 import React from 'react'
 import { useNavigate } from './useNavigate'
 import { useMatchField } from './useMatch'
 import { useRouter } from './useRouter'
 import { Link } from './link'
 import type {
-  AnyContext,
-  AnyRoute,
   AnyRouteMatch,
-  AnyRouter,
-  ConstrainLiteral,
+  CreateFileRouteFn,
+  CreateLazyFileRouteFn,
+  CreateLazyRouteFn,
+  CreateRootRouteFn,
+  CreateRootRouteWithContextFn,
+  CreateRouteFn,
   ErrorComponentProps,
+  GetRouteApiFn,
+  NotFoundError,
   NotFoundRouteProps,
-  Register,
-  RegisteredRouter,
-  ResolveFullPath,
-  ResolveId,
-  ResolveParams,
-  RootRoute as RootRouteCore,
-  RootRouteId,
-  RootRouteOptions,
-  RouteConstraints,
-  Route as RouteCore,
-  RouteIds,
-  RouteMask,
-  RouteOptions,
-  RouteTypesById,
-  RouterCore,
-  ToMaskOptions,
   UseNavigateResult,
 } from '@tanstack/router-core'
 import type { UseLoaderDataRoute } from './useLoaderData'
@@ -69,39 +52,56 @@ declare module '@tanstack/router-core' {
     useParams: UseParamsRoute<TId>
     useLoaderDeps: UseLoaderDepsRoute<TId>
     useLoaderData: UseLoaderDataRoute<TId>
-    useNavigate: () => UseNavigateResult<TFullPath>
+    useNavigate: (this: { id: string }) => UseNavigateResult<TFullPath>
     Link: LinkComponentRoute<TFullPath>
   }
 }
 
-/**
- * Gives a route object its hooks and its `Link`, all bound to `source`. They
- * read the id when they run: a route gets its own when it joins the tree.
- */
-export function bindRouteHooks(
-  target: any,
-  source: { id: any; fullPath?: string } = target,
-) {
-  const bindField = (field?: keyof AnyRouteMatch) => (opts?: object) =>
-    useMatchField({ ...opts, from: source.id }, field)
-  // Only a route knows its path. It has none before it joins a tree.
-  const useFullPath = (): any =>
-    // eslint-disable-next-line react-hooks/rules-of-hooks -- static per object
-    source.fullPath ?? useRouter().routesById[source.id]?.fullPath
-  const useBoundNavigate = () => useNavigate({ from: useFullPath() })
+// A route API doesn't know its path. The router can be another one that does not
+// have the route, for example in a test.
+const useFullPath = (route: { id: string; fullPath?: string }): any =>
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- static per object
+  route.fullPath ?? useRouter().routesById[route.id]?.fullPath
 
-  target.useMatch = bindField()
-  target.useRouteContext = bindField('context')
-  target.useSearch = bindField('search')
-  target.useParams = bindField('_strictParams')
-  target.useLoaderDeps = bindField('loaderDeps')
-  target.useLoaderData = bindField('loaderData')
-  target.useNavigate = useBoundNavigate
-  target.Link = React.forwardRef((props: any, ref: any) => (
-    <Link ref={ref} from={useFullPath() as never} {...props} />
+const fieldHook = (field?: keyof AnyRouteMatch) =>
+  function (this: { id: string }, opts?: object): any {
+    return useMatchField({ ...opts, from: this.id }, field)
+  }
+
+// JSX calls a component without its route, so every route needs its own link.
+const createRouteLink = (route: { id: string; fullPath?: string }) =>
+  React.forwardRef((props: any, ref: any) => (
+    <Link ref={ref} from={useFullPath(route) as never} {...props} />
   ))
-  return target
+
+const routeLinks: Record<string, ReturnType<typeof createRouteLink>> = {}
+
+class ReactRoute extends _createRouteClass({
+  useMatch: fieldHook(),
+  useRouteContext: fieldHook('context'),
+  useSearch: fieldHook('search'),
+  useParams: fieldHook('_strictParams'),
+  useLoaderDeps: fieldHook('loaderDeps'),
+  useLoaderData: fieldHook('loaderData'),
+  useNavigate() {
+    return useNavigate({ from: useFullPath(this) })
+  },
+}) {
+  // React replaces the element of a link that is a new component. By ID, so that
+  // copies of a route have the same link, also if they can't be changed.
+  get Link() {
+    return this.id
+      ? (routeLinks[this.id] ??= createRouteLink({
+          id: this.id,
+          fullPath: this.fullPath,
+        }))
+      : createRouteLink(this)
+  }
 }
+
+// These know their ID without a tree.
+const createRouteWithId = (options: { id: any }): any =>
+  Object.assign(new ReactRoute(options), { id: options.id })
 
 /**
  * Returns a route-specific API that exposes type-safe hooks pre-bound
@@ -112,144 +112,10 @@ export function bindRouteHooks(
  * @returns A `RouteApi` instance bound to the given route ID.
  * @link https://tanstack.com/router/latest/docs/framework/react/api/router/getRouteApiFunction
  */
-export function getRouteApi<
-  const TId,
-  TRouter extends AnyRouter = RegisteredRouter,
->(
-  id: ConstrainLiteral<TId, RouteIds<TRouter['routeTree']>>,
-): RouteApi<TId, TRouter> {
-  return bindRouteHooks(new BaseRouteApi({ id }))
-}
-
-export class RouteApi<
-  TId,
-  TRouter extends AnyRouter = RegisteredRouter,
-> extends BaseRouteApi<TId, TRouter> {
-  /**
-   * @deprecated Use the `getRouteApi` function instead.
-   */
-  constructor({ id }: { id: TId }) {
-    super({ id })
-    bindRouteHooks(this)
-  }
-
-  declare useMatch: UseMatchRoute<TId>
-  declare useRouteContext: UseRouteContextRoute<TId>
-  declare useSearch: UseSearchRoute<TId>
-  declare useParams: UseParamsRoute<TId>
-  declare useLoaderDeps: UseLoaderDepsRoute<TId>
-  declare useLoaderData: UseLoaderDataRoute<TId>
-  declare useNavigate: () => UseNavigateResult<
-    RouteTypesById<TRouter, TId>['fullPath']
-  >
-  declare Link: LinkComponentRoute<RouteTypesById<TRouter, TId>['fullPath']>
-}
-
-export class Route<
-  in out TRegister = unknown,
-  in out TParentRoute extends RouteConstraints['TParentRoute'] = AnyRoute,
-  in out TPath extends RouteConstraints['TPath'] = '/',
-  in out TFullPath extends RouteConstraints['TFullPath'] = ResolveFullPath<
-    TParentRoute,
-    TPath
-  >,
-  in out TCustomId extends RouteConstraints['TCustomId'] = string,
-  in out TId extends RouteConstraints['TId'] = ResolveId<
-    TParentRoute,
-    TCustomId,
-    TPath
-  >,
-  in out TSearchValidator = undefined,
-  in out TParams = ResolveParams<TPath>,
-  in out TRouterContext = AnyContext,
-  in out TRouteContextFn = AnyContext,
-  in out TBeforeLoadFn = AnyContext,
-  in out TLoaderDeps extends Record<string, any> = {},
-  in out TLoaderFn = undefined,
-  in out TChildren = unknown,
-  in out TFileRouteTypes = unknown,
-  in out TSSR = unknown,
-  in out TServerMiddlewares = unknown,
-  in out THandlers = undefined,
->
-  extends BaseRoute<
-    TRegister,
-    TParentRoute,
-    TPath,
-    TFullPath,
-    TCustomId,
-    TId,
-    TSearchValidator,
-    TParams,
-    TRouterContext,
-    TRouteContextFn,
-    TBeforeLoadFn,
-    TLoaderDeps,
-    TLoaderFn,
-    TChildren,
-    TFileRouteTypes,
-    TSSR,
-    TServerMiddlewares,
-    THandlers
-  >
-  implements
-    RouteCore<
-      TRegister,
-      TParentRoute,
-      TPath,
-      TFullPath,
-      TCustomId,
-      TId,
-      TSearchValidator,
-      TParams,
-      TRouterContext,
-      TRouteContextFn,
-      TBeforeLoadFn,
-      TLoaderDeps,
-      TLoaderFn,
-      TChildren,
-      TFileRouteTypes,
-      TSSR,
-      TServerMiddlewares,
-      THandlers
-    >
-{
-  /**
-   * @deprecated Use the `createRoute` function instead.
-   */
-  constructor(
-    options?: RouteOptions<
-      TRegister,
-      TParentRoute,
-      TId,
-      TCustomId,
-      TFullPath,
-      TPath,
-      TSearchValidator,
-      TParams,
-      TLoaderDeps,
-      TLoaderFn,
-      TRouterContext,
-      TRouteContextFn,
-      TBeforeLoadFn,
-      TSSR,
-      TServerMiddlewares,
-      THandlers
-    >,
-  ) {
-    super(options)
-    _bindHooksOnRead(this, Route.prototype, bindRouteHooks)
-  }
-
-  declare useMatch: UseMatchRoute<TId>
-  declare useRouteContext: UseRouteContextRoute<TId>
-  declare useSearch: UseSearchRoute<TId>
-  declare useParams: UseParamsRoute<TId>
-  declare useLoaderDeps: UseLoaderDepsRoute<TId>
-  declare useLoaderData: UseLoaderDataRoute<TId>
-  declare useNavigate: () => UseNavigateResult<TFullPath>
-  declare Link: LinkComponentRoute<TFullPath>
-}
+export const getRouteApi: GetRouteApiFn = (id) =>
+  Object.assign(createRouteWithId({ id }), {
+    notFound: (opts?: NotFoundError) => notFound({ routeId: id, ...opts }),
+  })
 
 /**
  * Creates a non-root Route instance for code-based routing.
@@ -262,207 +128,8 @@ export class Route<
  * @returns A Route instance to be attached to the route tree.
  * @link https://tanstack.com/router/latest/docs/framework/react/api/router/createRouteFunction
  */
-export function createRoute<
-  TRegister = unknown,
-  TParentRoute extends RouteConstraints['TParentRoute'] = AnyRoute,
-  TPath extends RouteConstraints['TPath'] = '/',
-  TFullPath extends RouteConstraints['TFullPath'] = ResolveFullPath<
-    TParentRoute,
-    TPath
-  >,
-  TCustomId extends RouteConstraints['TCustomId'] = string,
-  TId extends RouteConstraints['TId'] = ResolveId<
-    TParentRoute,
-    TCustomId,
-    TPath
-  >,
-  TSearchValidator = undefined,
-  TParams = ResolveParams<TPath>,
-  TRouteContextFn = AnyContext,
-  TBeforeLoadFn = AnyContext,
-  TLoaderDeps extends Record<string, any> = {},
-  TLoaderFn = undefined,
-  TChildren = unknown,
-  TSSR = unknown,
-  const TServerMiddlewares = unknown,
->(
-  options: RouteOptions<
-    TRegister,
-    TParentRoute,
-    TId,
-    TCustomId,
-    TFullPath,
-    TPath,
-    TSearchValidator,
-    TParams,
-    TLoaderDeps,
-    TLoaderFn,
-    AnyContext,
-    TRouteContextFn,
-    TBeforeLoadFn,
-    TSSR,
-    TServerMiddlewares
-  >,
-): Route<
-  TRegister,
-  TParentRoute,
-  TPath,
-  TFullPath,
-  TCustomId,
-  TId,
-  TSearchValidator,
-  TParams,
-  AnyContext,
-  TRouteContextFn,
-  TBeforeLoadFn,
-  TLoaderDeps,
-  TLoaderFn,
-  TChildren,
-  TSSR,
-  TServerMiddlewares
-> {
-  return new Route(options as any) as any
-}
-
-export type AnyRootRoute = RootRoute<
-  any,
-  any,
-  any,
-  any,
-  any,
-  any,
-  any,
-  any,
-  any,
-  any,
-  any
->
-
-/**
- * Creates a root route factory that requires a router context type.
- *
- * Use when your root route expects `context` to be provided to `createRouter`.
- * The returned function behaves like `createRootRoute` but enforces a context type.
- *
- * @returns A factory function to configure and return a root route.
- * @link https://tanstack.com/router/latest/docs/framework/react/api/router/createRootRouteWithContextFunction
- */
-export function createRootRouteWithContext<TRouterContext extends {}>() {
-  return <
-    TRegister = Register,
-    TRouteContextFn = AnyContext,
-    TBeforeLoadFn = AnyContext,
-    TSearchValidator = undefined,
-    TLoaderDeps extends Record<string, any> = {},
-    TLoaderFn = undefined,
-    TSSR = unknown,
-    TServerMiddlewares = unknown,
-  >(
-    options?: RootRouteOptions<
-      TRegister,
-      TSearchValidator,
-      TRouterContext,
-      TRouteContextFn,
-      TBeforeLoadFn,
-      TLoaderDeps,
-      TLoaderFn,
-      TSSR,
-      TServerMiddlewares
-    >,
-  ) => {
-    return createRootRoute<
-      TRegister,
-      TSearchValidator,
-      TRouterContext,
-      TRouteContextFn,
-      TBeforeLoadFn,
-      TLoaderDeps,
-      TLoaderFn,
-      TSSR,
-      TServerMiddlewares
-    >(options)
-  }
-}
-
-/**
- * @deprecated Use the `createRootRouteWithContext` function instead.
- */
-export const rootRouteWithContext = createRootRouteWithContext
-
-export class RootRoute<
-  in out TRegister = unknown,
-  in out TSearchValidator = undefined,
-  in out TRouterContext = {},
-  in out TRouteContextFn = AnyContext,
-  in out TBeforeLoadFn = AnyContext,
-  in out TLoaderDeps extends Record<string, any> = {},
-  in out TLoaderFn = undefined,
-  in out TChildren = unknown,
-  in out TFileRouteTypes = unknown,
-  in out TSSR = unknown,
-  in out TServerMiddlewares = unknown,
-  in out THandlers = undefined,
->
-  extends BaseRootRoute<
-    TRegister,
-    TSearchValidator,
-    TRouterContext,
-    TRouteContextFn,
-    TBeforeLoadFn,
-    TLoaderDeps,
-    TLoaderFn,
-    TChildren,
-    TFileRouteTypes,
-    TSSR,
-    TServerMiddlewares,
-    THandlers
-  >
-  implements
-    RootRouteCore<
-      TRegister,
-      TSearchValidator,
-      TRouterContext,
-      TRouteContextFn,
-      TBeforeLoadFn,
-      TLoaderDeps,
-      TLoaderFn,
-      TChildren,
-      TFileRouteTypes,
-      TSSR,
-      TServerMiddlewares,
-      THandlers
-    >
-{
-  /**
-   * @deprecated `RootRoute` is now an internal implementation detail. Use `createRootRoute()` instead.
-   */
-  constructor(
-    options?: RootRouteOptions<
-      TRegister,
-      TSearchValidator,
-      TRouterContext,
-      TRouteContextFn,
-      TBeforeLoadFn,
-      TLoaderDeps,
-      TLoaderFn,
-      TSSR,
-      TServerMiddlewares,
-      THandlers
-    >,
-  ) {
-    super(options)
-    bindRouteHooks(this)
-  }
-
-  declare useMatch: UseMatchRoute<RootRouteId>
-  declare useRouteContext: UseRouteContextRoute<RootRouteId>
-  declare useSearch: UseSearchRoute<RootRouteId>
-  declare useParams: UseParamsRoute<RootRouteId>
-  declare useLoaderDeps: UseLoaderDepsRoute<RootRouteId>
-  declare useLoaderData: UseLoaderDataRoute<RootRouteId>
-  declare useNavigate: () => UseNavigateResult<'/'>
-  declare Link: LinkComponentRoute<'/'>
-}
+export const createRoute: CreateRouteFn = (options) =>
+  new ReactRoute(options) as any
 
 /**
  * Creates a root Route instance used to build your route tree.
@@ -474,56 +141,60 @@ export class RootRoute<
  * @returns A root route instance.
  * @link https://tanstack.com/router/latest/docs/framework/react/api/router/createRootRouteFunction
  */
-export const createRootRoute: <
-  TRegister = Register,
-  TSearchValidator = undefined,
-  TRouterContext = {},
-  TRouteContextFn = AnyContext,
-  TBeforeLoadFn = AnyContext,
-  TLoaderDeps extends Record<string, any> = {},
-  TLoaderFn = undefined,
-  TSSR = unknown,
-  const TServerMiddlewares = unknown,
-  THandlers = undefined,
->(
-  options?: RootRouteOptions<
-    TRegister,
-    TSearchValidator,
-    TRouterContext,
-    TRouteContextFn,
-    TBeforeLoadFn,
-    TLoaderDeps,
-    TLoaderFn,
-    TSSR,
-    TServerMiddlewares,
-    THandlers
-  >,
-) => RootRoute<
-  TRegister,
-  TSearchValidator,
-  TRouterContext,
-  TRouteContextFn,
-  TBeforeLoadFn,
-  TLoaderDeps,
-  TLoaderFn,
-  unknown,
-  unknown,
-  TSSR,
-  TServerMiddlewares,
-  THandlers
-> = createRoute as any
+export const createRootRoute: CreateRootRouteFn = createRoute as any
 
-export function createRouteMask<
-  TRouteTree extends AnyRoute,
-  TFrom extends string,
-  TTo extends string,
->(
-  opts: {
-    routeTree: TRouteTree
-  } & ToMaskOptions<RouterCore<TRouteTree, 'never', boolean>, TFrom, TTo>,
-): RouteMask<TRouteTree> {
-  return opts as any
-}
+/**
+ * Creates a root route factory that requires a router context type.
+ *
+ * Use when your root route expects `context` to be provided to `createRouter`.
+ * The returned function behaves like `createRootRoute` but enforces a context type.
+ *
+ * @returns A factory function to configure and return a root route.
+ * @link https://tanstack.com/router/latest/docs/framework/react/api/router/createRootRouteWithContextFunction
+ */
+export const createRootRouteWithContext: CreateRootRouteWithContextFn = () =>
+  createRootRoute
+
+/**
+ * Creates a file-based Route factory for a given path.
+ *
+ * Used by TanStack Router's file-based routing to associate a file with a
+ * route. The returned function accepts standard route options. In normal usage
+ * the `path` string is inserted and maintained by the `tsr` generator.
+ *
+ * @param path File path literal for the route (usually auto-generated).
+ * @returns A function that accepts Route options and returns a Route instance.
+ * @link https://tanstack.com/router/latest/docs/framework/react/api/router/createFileRouteFunction
+ */
+export const createFileRoute: CreateFileRouteFn = () => createRoute as any
+
+/**
+ * Creates a lazily-configurable code-based route stub by ID.
+ *
+ * Use this for code-splitting with code-based routes. The returned function
+ * accepts only non-critical route options like `component`, `pendingComponent`,
+ * `errorComponent`, and `notFoundComponent` which are applied when the route
+ * is matched.
+ *
+ * @param id Route ID string literal to associate with the lazy route.
+ * @returns A function that accepts lazy route options and returns a `LazyRoute`.
+ * @link https://tanstack.com/router/latest/docs/framework/react/api/router/createLazyRouteFunction
+ */
+export const createLazyRoute: CreateLazyRouteFn = (id) => (options) =>
+  createRouteWithId({ id, ...options })
+
+/**
+ * Creates a lazily-configurable file-based route stub by file path.
+ *
+ * Use this for code-splitting with file-based routes (eg. `.lazy.tsx` files).
+ * The returned function accepts only non-critical route options like
+ * `component`, `pendingComponent`, `errorComponent`, and `notFoundComponent`.
+ *
+ * @param id File path literal for the route file.
+ * @returns A function that accepts lazy route options and returns a `LazyRoute`.
+ * @link https://tanstack.com/router/latest/docs/framework/react/api/router/createLazyFileRouteFunction
+ */
+export const createLazyFileRoute: CreateLazyFileRouteFn = createLazyRoute as any
 
 export interface DefaultRouteTypes<TProps> {
   component:

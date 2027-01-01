@@ -102,6 +102,7 @@ export type UseMatchRoute<out TFrom> = <
   TStructuralSharing extends boolean = boolean,
   TThrow extends boolean = true,
 >(
+  this: { id: string },
   opts?: UseMatchBaseOptions<
     TRouter,
     TFrom,

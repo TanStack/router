@@ -12,6 +12,7 @@ export type UseRouteContextRoute<out TFrom> = <
   TRouter extends AnyRouter = RegisteredRouter,
   TSelected = unknown,
 >(
+  this: { id: string },
   opts?: UseRouteContextBaseOptions<TRouter, TFrom, true, TSelected>,
 ) => Vue.Ref<UseRouteContextResult<TRouter, TFrom, true, TSelected>>
 

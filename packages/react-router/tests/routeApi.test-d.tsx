@@ -1,8 +1,5 @@
 import { describe, expectTypeOf, test } from 'vitest'
 import {
-  RootRoute,
-  Route,
-  RouteApi,
   createRootRoute,
   createRoute,
   createRouter,
@@ -126,6 +123,11 @@ describe('getRouteApi', () => {
       }),
     ).toEqualTypeOf<string | undefined>()
   })
+  test('redirect', () => {
+    expectTypeOf(invoiceRouteApi.redirect).toEqualTypeOf<
+      (typeof invoiceRoute)['redirect']
+    >()
+  })
   test('Link', () => {
     const Link = invoiceRouteApi.Link
     expectTypeOf(Link).toEqualTypeOf<(typeof invoiceRoute)['Link']>()
@@ -218,36 +220,5 @@ describe('root routes and classes', () => {
       ExtractDefaultFrom<ReturnType<typeof typedRootRoute.useNavigate>>
     >().toEqualTypeOf<'/'>()
     expectTypeOf(typedRootRoute.Link.defaultFrom).toEqualTypeOf<'/'>()
-  })
-
-  test('the deprecated classes have the same types', () => {
-    const legacyRoot = new RootRoute({
-      loader: () => ({ legacyRoot: 1 }),
-    })
-    const legacyChild = new Route({
-      getParentRoute: () => legacyRoot,
-      path: 'legacy/$id',
-      loader: () => ({ legacyChild: 'a' }),
-    })
-    const legacyTree = legacyRoot.addChildren([legacyChild])
-    const _legacyRouter = createRouter({ routeTree: legacyTree })
-    type LegacyRouter = typeof _legacyRouter
-
-    const legacyApi = new RouteApi<'/legacy/$id', LegacyRouter>({
-      id: '/legacy/$id',
-    })
-
-    expectTypeOf(legacyRoot.useLoaderData<LegacyRouter>()).toEqualTypeOf<{
-      legacyRoot: number
-    }>()
-    expectTypeOf(legacyRoot.Link.defaultFrom).toEqualTypeOf<'/'>()
-    expectTypeOf(legacyChild.useLoaderData<LegacyRouter>()).toEqualTypeOf<{
-      legacyChild: string
-    }>()
-    expectTypeOf(legacyChild.Link.defaultFrom).toEqualTypeOf<'/legacy/$id'>()
-    expectTypeOf(legacyApi.useLoaderData<LegacyRouter>()).toEqualTypeOf<{
-      legacyChild: string
-    }>()
-    expectTypeOf(legacyApi.Link.defaultFrom).toEqualTypeOf<'/legacy/$id'>()
   })
 })

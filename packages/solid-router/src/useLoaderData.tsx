@@ -29,6 +29,7 @@ export type UseLoaderDataRoute<out TId> = <
   TRouter extends AnyRouter = RegisteredRouter,
   TSelected = unknown,
 >(
+  this: { id: string },
   opts?: UseLoaderDataBaseOptions<TRouter, TId, true, TSelected>,
 ) => Accessor<UseLoaderDataResult<TRouter, TId, true, TSelected>>
 

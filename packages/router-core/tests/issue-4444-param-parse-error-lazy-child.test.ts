@@ -43,7 +43,7 @@ describe('issue #4444: param parse error on a route with a lazy child', () => {
         },
       }),
     )
-    lazyChildRoute.lazy(lazyFn)
+    lazyChildRoute.lazy(lazyFn as any)
 
     const router = createTestRouter({
       routeTree: rootRoute.addChildren([

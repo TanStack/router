@@ -79,7 +79,7 @@ It's common to base64 encode your search params to achieve maximum compatibility
 
 ```tsx
 import {
-  Router,
+  createRouter,
   parseSearchWith,
   stringifySearchWith,
 } from '@tanstack/react-router'
@@ -114,7 +114,7 @@ function encodeToBinary(str: string): string {
 
 ```tsx
 import {
-  Router,
+  createRouter,
   parseSearchWith,
   stringifySearchWith,
 } from '@tanstack/solid-router'
@@ -224,7 +224,7 @@ So, if we were to turn the previous object into a search string using this confi
 
 ```tsx
 import {
-  Router,
+  createRouter,
   parseSearchWith,
   stringifySearchWith,
 } from '@tanstack/react-router'
@@ -241,7 +241,7 @@ const router = createRouter({
 
 ```tsx
 import {
-  Router,
+  createRouter,
   parseSearchWith,
   stringifySearchWith,
 } from '@tanstack/solid-router'
@@ -272,7 +272,7 @@ So, if we were to turn the previous object into a search string using this confi
 
 ```tsx
 import {
-  Router,
+  createRouter,
   parseSearchWith,
   stringifySearchWith,
 } from '@tanstack/react-router'
@@ -308,7 +308,7 @@ function encodeToBinary(str: string): string {
 
 ```tsx
 import {
-  Router,
+  createRouter,
   parseSearchWith,
   stringifySearchWith,
 } from '@tanstack/solid-router'

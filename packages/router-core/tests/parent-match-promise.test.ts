@@ -180,11 +180,8 @@ test('a lazy layout reveals its child assets before committing', async () => {
   const root = new BaseRootRoute({}).lazy(async () => {
     await options
     return {
-      options: {
-        id: '__root__',
-        component: Object.assign(() => null, { preload }),
-      },
-    }
+      options: { component: Object.assign(() => null, { preload }) },
+    } as any
   })
   const head = vi.fn(() => ({}))
   const child = new BaseRoute({ getParentRoute: () => root, path: '/', head })

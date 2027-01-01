@@ -35,6 +35,7 @@ export type UseParamsRoute<out TFrom> = <
   TSelected = unknown,
   TThrow extends boolean = true,
 >(
+  this: { id: string },
   opts?: UseParamsBaseOptions<
     TRouter,
     TFrom,

@@ -124,15 +124,6 @@ export type { AwaitOptions } from './awaited'
 
 export { CatchBoundary, ErrorComponent } from './CatchBoundary'
 
-export {
-  FileRoute,
-  createFileRoute,
-  FileRouteLoader,
-  LazyRoute,
-  createLazyRoute,
-  createLazyFileRoute,
-} from './fileRoute'
-
 export { lazyRouteComponent } from './lazyRouteComponent'
 
 export { useLinkProps, createLink, Link, linkOptions } from './link'
@@ -243,18 +234,23 @@ export {
 } from '@tanstack/router-core'
 
 export {
-  RouteApi,
   getRouteApi,
-  Route,
   createRoute,
-  RootRoute,
-  rootRouteWithContext,
   createRootRoute,
   createRootRouteWithContext,
-  createRouteMask,
+  createFileRoute,
+  createLazyRoute,
+  createLazyFileRoute,
 } from './route'
+export { createRouteMask } from '@tanstack/router-core'
 export type {
   AnyRootRoute,
+  LazyRoute,
+  RootRoute,
+  Route,
+  RouteApi,
+} from '@tanstack/router-core'
+export type {
   VueNode,
   SyncRouteComponent,
   AsyncRouteComponent,
@@ -263,7 +259,8 @@ export type {
   NotFoundRouteComponent,
 } from './route'
 
-export { createRouter, Router } from './router'
+export { createRouter } from './router'
+export type { RouterCore as Router } from '@tanstack/router-core'
 
 export { lazyFn, SearchParamError } from '@tanstack/router-core'
 

@@ -1,6 +1,7 @@
 export * from './index'
 
 export {
+  createRouteMask,
   notFound,
   isNotFound,
   redirect,

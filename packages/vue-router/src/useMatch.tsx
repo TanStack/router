@@ -34,6 +34,7 @@ export type UseMatchRoute<out TFrom> = <
   TSelected = unknown,
   TThrow extends boolean = true,
 >(
+  this: { id: string },
   opts?: UseMatchBaseOptions<TRouter, TFrom, true, TThrow, TSelected>,
 ) => Vue.Ref<
   ThrowOrOptional<UseMatchResult<TRouter, TFrom, true, TSelected>, TThrow>

@@ -1,13 +1,12 @@
 import { invariant } from './invariant'
 import { cleanPath, trimPathLeft, trimPathRight } from './path'
-import { notFound } from './not-found'
 import { redirect } from './redirect'
 import { rootRouteId } from './root'
-import type { LazyRoute } from './fileRoute'
+import type { LazyRouteById } from './fileRoute'
 import type { RouteInterpolation } from './path'
 import type { NotFoundError } from './not-found'
 import type { RedirectFnRoute } from './redirect'
-import type { NavigateOptions, ParsePathParams } from './link'
+import type { NavigateOptions, ParsePathParams, ToMaskOptions } from './link'
 import type { ParsedLocation } from './location'
 import type {
   AnyRouteMatch,
@@ -18,12 +17,19 @@ import type {
 } from './Matches'
 import type { RootRouteId } from './root'
 import type { ParseRoute, RouteById, RouteIds, RoutePaths } from './routeInfo'
-import type { AnyRouter, Register, RegisteredRouter, SSROption } from './router'
+import type {
+  AnyRouter,
+  Register,
+  RegisteredRouter,
+  RouterCore,
+  SSROption,
+} from './router'
 import type { BuildLocationFn, NavigateFn } from './RouterProvider'
 import type {
   Assign,
   Awaitable,
   Constrain,
+  ConstrainLiteral,
   Expand,
   IntersectAssign,
   LooseAsyncReturnType,
@@ -511,14 +517,24 @@ export type ResolveFullPath<
   TPrefixed = RoutePrefix<TParentRoute['fullPath'], TPath>,
 > = TPrefixed extends RootRouteId ? '/' : TPrefixed
 
-export interface RouteExtensions<in out TId, in out TFullPath> {
+/**
+ * What routes, route APIs and lazy routes have in common. Each framework adds its
+ * hooks.
+ */
+export interface RouteExtensions<
+  in out TId extends string,
+  in out TFullPath extends string,
+> {
   id: TId
-  fullPath: TFullPath
+  /**
+   * Create a redirect whose relative `to` starts at the path of this route, as in
+   * `Route.redirect({ to: './overview' })`.
+   * @param opts Redirect options (same as `redirect()` but without `from`)
+   * @returns A redirect that can be thrown from loaders/beforeLoad
+   * @link https://tanstack.com/router/latest/docs/framework/react/api/router/redirectFunction
+   */
+  redirect: RedirectFnRoute<TFullPath>
 }
-
-export type RouteLazyFn<TRoute extends AnyRoute> = (
-  lazyFn: () => Promise<LazyRoute<TRoute>>,
-) => TRoute
 
 export type RouteAddChildrenFn<
   in out TRegister,
@@ -645,25 +661,26 @@ export type RouteAddFileTypesFn<
 >
 
 export interface Route<
-  in out TRegister,
-  in out TParentRoute extends AnyRoute,
-  in out TPath extends string,
-  in out TFullPath extends string,
-  in out TCustomId extends string,
-  in out TId extends string,
-  in out TSearchValidator,
-  in out TParams,
-  in out TRouterContext,
-  in out TRouteContextFn,
-  in out TBeforeLoadFn,
-  in out TLoaderDeps extends Record<string, any>,
-  in out TLoaderFn,
-  in out TChildren,
-  in out TFileRouteTypes,
-  in out TSSR,
-  in out TServerMiddlewares,
-  in out THandlers,
+  in out TRegister = unknown,
+  in out TParentRoute extends AnyRoute = AnyRoute,
+  in out TPath extends string = '/',
+  in out TFullPath extends string = ResolveFullPath<TParentRoute, TPath>,
+  in out TCustomId extends string = string,
+  in out TId extends string = ResolveId<TParentRoute, TCustomId, TPath>,
+  in out TSearchValidator = undefined,
+  in out TParams = ResolveParams<TPath>,
+  in out TRouterContext = AnyContext,
+  in out TRouteContextFn = AnyContext,
+  in out TBeforeLoadFn = AnyContext,
+  in out TLoaderDeps extends Record<string, any> = {},
+  in out TLoaderFn = undefined,
+  in out TChildren = unknown,
+  in out TFileRouteTypes = unknown,
+  in out TSSR = unknown,
+  in out TServerMiddlewares = unknown,
+  in out THandlers = undefined,
 > extends RouteExtensions<TId, TFullPath> {
+  fullPath: TFullPath
   path: TPath
   parentRoute: TParentRoute
   children?: TChildren
@@ -705,31 +722,8 @@ export interface Route<
     TServerMiddlewares,
     THandlers
   >
-  isRoot: TParentRoute extends AnyRoute ? true : false
-  lazyFn?: () => Promise<
-    LazyRoute<
-      Route<
-        TRegister,
-        TParentRoute,
-        TPath,
-        TFullPath,
-        TCustomId,
-        TId,
-        TSearchValidator,
-        TParams,
-        TRouterContext,
-        TRouteContextFn,
-        TBeforeLoadFn,
-        TLoaderDeps,
-        TLoaderFn,
-        TChildren,
-        TFileRouteTypes,
-        TSSR,
-        TServerMiddlewares,
-        THandlers
-      >
-    >
-  >
+  isRoot: boolean
+  lazyFn?: () => Promise<LazyRouteById<TId, TFullPath>>
   /** @internal */
   _lazy?: Promise<void> | true
   /** The route and everything above it, from the root on. @internal */
@@ -752,28 +746,41 @@ export interface Route<
       TBeforeLoadFn
     >,
   ) => this
-  lazy: RouteLazyFn<
-    Route<
-      TRegister,
-      TParentRoute,
-      TPath,
-      TFullPath,
-      TCustomId,
-      TId,
-      TSearchValidator,
-      TParams,
-      TRouterContext,
-      TRouteContextFn,
-      TBeforeLoadFn,
-      TLoaderDeps,
-      TLoaderFn,
-      TChildren,
-      TFileRouteTypes,
-      TSSR,
-      TServerMiddlewares,
-      THandlers
+  updateLoader: <TNewLoaderFn>(options: {
+    loader: Constrain<
+      TNewLoaderFn,
+      RouteLoaderFn<
+        TRegister,
+        TParentRoute,
+        TCustomId,
+        TParams,
+        TLoaderDeps,
+        TRouterContext,
+        TRouteContextFn,
+        TBeforeLoadFn
+      >
     >
+  }) => Route<
+    TRegister,
+    TParentRoute,
+    TPath,
+    TFullPath,
+    TCustomId,
+    TId,
+    TSearchValidator,
+    TParams,
+    TRouterContext,
+    TRouteContextFn,
+    TBeforeLoadFn,
+    TLoaderDeps,
+    TNewLoaderFn,
+    TChildren,
+    TFileRouteTypes,
+    TSSR,
+    TServerMiddlewares,
+    THandlers
   >
+  lazy: (lazyFn: () => Promise<LazyRouteById<TId, TFullPath>>) => this
   addChildren: RouteAddChildrenFn<
     TRegister,
     TParentRoute,
@@ -831,14 +838,6 @@ export interface Route<
     TServerMiddlewares,
     THandlers
   >
-  /**
-   * Create a redirect with `from` automatically set to this route's path.
-   * Enables relative redirects like `Route.redirect({ to: './overview' })`.
-   * @param opts Redirect options (same as `redirect()` but without `from`)
-   * @returns A redirect that can be thrown from loaders/beforeLoad
-   * @link https://tanstack.com/router/latest/docs/framework/react/api/router/redirectFunction
-   */
-  redirect: RedirectFnRoute<TFullPath>
 }
 
 export type AnyRoute = Route<
@@ -1603,6 +1602,18 @@ export type RouteMask<TRouteTree extends AnyRoute> = {
   unmaskOnReload?: boolean
 }
 
+export function createRouteMask<
+  TRouteTree extends AnyRoute,
+  TFrom extends string,
+  TTo extends string,
+>(
+  opts: {
+    routeTree: TRouteTree
+  } & ToMaskOptions<RouterCore<TRouteTree, 'never', boolean>, TFrom, TTo>,
+): RouteMask<TRouteTree> {
+  return opts as any
+}
+
 /**
  * @deprecated Use `ErrorComponentProps` instead.
  */
@@ -1651,7 +1662,6 @@ export class BaseRoute<
   in out TServerMiddlewares = unknown,
   in out THandlers = undefined,
 > {
-  isRoot: TParentRoute extends AnyRoute ? true : false
   options: RouteOptions<
     TRegister,
     TParentRoute,
@@ -1672,53 +1682,25 @@ export class BaseRoute<
   >
 
   // The following properties are set up in this.init()
+  isRoot!: boolean
   parentRoute!: TParentRoute
   id!: TId
   path!: TPath
   fullPath!: TFullPath
   to!: TrimPathRight<TFullPath>
 
+  // A method, see below.
+  declare redirect: RedirectFnRoute<TFullPath>
+
   // Optional
   children?: TChildren
-  lazyFn?: () => Promise<
-    LazyRoute<
-      Route<
-        TRegister,
-        TParentRoute,
-        TPath,
-        TFullPath,
-        TCustomId,
-        TId,
-        TSearchValidator,
-        TParams,
-        TRouterContext,
-        TRouteContextFn,
-        TBeforeLoadFn,
-        TLoaderDeps,
-        TLoaderFn,
-        TChildren,
-        TFileRouteTypes,
-        TSSR,
-        TServerMiddlewares,
-        THandlers
-      >
-    >
-  >
+  lazyFn?: () => Promise<LazyRouteById<TId, TFullPath>>
   /** @internal */
   _lazy?: Promise<void> | true
   /** @internal */
   _branch!: ReadonlyArray<AnyRoute>
   /** @internal */
   _interpolation?: RouteInterpolation | false
-  /**
-   * Returns the hooks of this route, and creates them the first time. It's an own
-   * function, so that copies and proxies of a route have the hooks of the route.
-   *
-   * @internal
-   */
-  _getHooks: (
-    bindHooks: (target: any, source: any) => void,
-  ) => Record<string, any>
   constructor(
     options?: RouteOptions<
       TRegister,
@@ -1740,16 +1722,6 @@ export class BaseRoute<
     >,
   ) {
     this.options = (options as any) || {}
-    this.isRoot = !options?.getParentRoute as any
-
-    let hooks: Record<string, any> | undefined
-    this._getHooks = (bindHooks) => {
-      if (!hooks) {
-        hooks = {}
-        bindHooks(hooks, this)
-      }
-      return hooks
-    }
 
     if ((options as any)?.id && (options as any).path) {
       if (process.env.NODE_ENV !== 'production') {
@@ -1785,6 +1757,7 @@ export class BaseRoute<
     let { id, path } = this.options as { id?: string; path?: string }
     let fullPath = '/'
     const parent = (this.parentRoute = this.options.getParentRoute?.())
+    this.isRoot = !parent
 
     if (!id && !path) {
       id = rootRouteId
@@ -1952,135 +1925,62 @@ export class BaseRoute<
     return this
   }
 
-  lazy(
-    lazyFn: () => Promise<
-      LazyRoute<
-        Route<
-          TRegister,
-          TParentRoute,
-          TPath,
-          TFullPath,
-          TCustomId,
-          TId,
-          TSearchValidator,
-          TParams,
-          TRouterContext,
-          TRouteContextFn,
-          TBeforeLoadFn,
-          TLoaderDeps,
-          TLoaderFn,
-          TChildren,
-          TFileRouteTypes,
-          TSSR,
-          TServerMiddlewares,
-          THandlers
-        >
-      >
-    >,
-  ): Route<
-    TRegister,
-    TParentRoute,
-    TPath,
-    TFullPath,
-    TCustomId,
-    TId,
-    TSearchValidator,
-    TParams,
-    TRouterContext,
-    TRouteContextFn,
-    TBeforeLoadFn,
-    TLoaderDeps,
-    TLoaderFn,
-    TChildren,
-    TFileRouteTypes,
-    TSSR,
-    TServerMiddlewares,
-    THandlers
-  > {
+  lazy(lazyFn: () => Promise<LazyRouteById<TId, TFullPath>>): this {
     this.lazyFn = lazyFn
     return this
   }
-
-  /**
-   * Create a redirect with `from` automatically set to this route's fullPath.
-   * Enables relative redirects like `Route.redirect({ to: './overview' })`.
-   * @param opts Redirect options (same as `redirect()` but without `from`)
-   * @returns A redirect that can be thrown from loaders/beforeLoad
-   * @link https://tanstack.com/router/latest/docs/framework/react/api/router/redirectFunction
-   */
-  redirect: RedirectFnRoute<TFullPath> = (opts) =>
-    redirect({ from: this.fullPath, ...opts } as any)
 }
+
+// TypeScript can't compare a generic method with the one of `Route`. It can when
+// both have the same type.
+BaseRoute.prototype.redirect = function (this: BoundTo, opts) {
+  // A route API only knows its ID. The router can be another one that does not
+  // have the route, for example in a test.
+  return redirect({
+    from: this.fullPath,
+    _fromId: this.id,
+    ...opts,
+  } as any) as any
+}
+
+/** Only a route has a path, and only once it has joined a tree. */
+type BoundTo = { id: string; fullPath?: string }
 
 /**
- * Gives a new route the hooks of its framework.
+ * Creates the class of the routes, route APIs and lazy routes of a framework.
  *
- * Creating them is a large part of creating a route, and most routes of a large
- * tree are never rendered. So production creates the hooks of a route when one of
- * them is first read. They don't become properties of the route: that would give
- * routes different shapes, which slows down all code that reads routes.
- *
- * In development and in tests, hooks are plain properties of their route, because
- * not every test tool can spy on a getter.
+ * Their hooks are methods, so a route costs nothing until it uses them. They read
+ * the ID when they run, because a route gets its own when it joins a tree.
  */
-export function bindHooksOnRead(
-  route: object,
-  prototype: object,
-  bindHooks: (target: any, source: any) => void,
-): void {
-  // The first route of a class adds the getters for all of them.
-  if ('useMatch' in prototype) {
-    return
-  }
+export function createRouteClass(
+  hooks: Record<string, (opts?: any) => unknown> & ThisType<BoundTo>,
+): new (options?: any) => BaseRoute {
+  class FrameworkRoute extends BaseRoute {}
+  const prototype: Record<string, any> = Object.assign(
+    FrameworkRoute.prototype,
+    hooks,
+  )
 
   if (process.env.NODE_ENV !== 'production') {
-    bindHooks(route, route)
-    return
+    for (const name of [...Object.keys(hooks), 'redirect']) {
+      const method = prototype[name]
+      prototype[name] = function (this: unknown, opts: unknown) {
+        // Without the ID of its route, a hook would read the nearest match.
+        if (!(this instanceof BaseRoute)) {
+          throw new Error(
+            `\`${name}\` was called without its route. Call it on the route, as in \`Route.${name}()\`.`,
+          )
+        }
+        return method.call(this, opts)
+      }
+    }
   }
 
-  const unboundHooks: Record<string, any> = {}
-  bindHooks(unboundHooks, {})
-
-  for (const name in unboundHooks) {
-    Object.defineProperty(prototype, name, {
-      configurable: true,
-      get() {
-        // Tools that spy on a getter call it without the route.
-        return (this?._getHooks?.(bindHooks) ?? unboundHooks)[name]
-      },
-      set(hook) {
-        // Adds a plain property to `this`, as if there was no setter.
-        super[name] = hook
-      },
-    })
-  }
-}
-
-export class BaseRouteApi<TId, TRouter extends AnyRouter = RegisteredRouter> {
-  id: TId
-
-  constructor({ id }: { id: TId }) {
-    this.id = id
-  }
-
-  notFound = (opts?: NotFoundError) => {
-    return notFound({ routeId: this.id as string, ...opts })
-  }
-
-  /**
-   * Create a redirect whose relative `to` starts at this route's path.
-   * Enables relative redirects like `routeApi.redirect({ to: './overview' })`.
-   * @param opts Redirect options (same as `redirect()` but without `from`)
-   * @returns A redirect that can be thrown from loaders/beforeLoad
-   * @link https://tanstack.com/router/latest/docs/framework/react/api/router/redirectFunction
-   */
-  redirect: RedirectFnRoute<RouteTypesById<TRouter, TId>['fullPath']> = (
-    opts,
-  ) => redirect({ _fromId: this.id, ...opts } as any)
+  return FrameworkRoute
 }
 
 export interface RootRoute<
-  in out TRegister,
+  in out TRegister = Register,
   in out TSearchValidator = undefined,
   in out TRouterContext = {},
   in out TRouteContextFn = AnyContext,
@@ -2164,7 +2064,178 @@ export class BaseRootRoute<
   }
 }
 
-//
+export type AnyRootRoute = RootRoute<
+  any,
+  any,
+  any,
+  any,
+  any,
+  any,
+  any,
+  any,
+  any,
+  any,
+  any
+>
+
+export interface RouteApi<
+  TId extends string,
+  TRouter extends AnyRouter = RegisteredRouter,
+> extends RouteExtensions<TId, RouteTypesById<TRouter, TId>['fullPath']> {
+  notFound: (opts?: NotFoundError) => NotFoundError
+}
+
+/** `getRouteApi` of each framework. */
+export type GetRouteApiFn = <
+  const TId extends string,
+  TRouter extends AnyRouter = RegisteredRouter,
+>(
+  id: ConstrainLiteral<TId, RouteIds<TRouter['routeTree']>>,
+) => RouteApi<TId, TRouter>
+
+/** `createRoute` of each framework. */
+export type CreateRouteFn = <
+  TRegister = unknown,
+  TParentRoute extends RouteConstraints['TParentRoute'] = AnyRoute,
+  TPath extends RouteConstraints['TPath'] = '/',
+  TFullPath extends RouteConstraints['TFullPath'] = ResolveFullPath<
+    TParentRoute,
+    TPath
+  >,
+  TCustomId extends RouteConstraints['TCustomId'] = string,
+  TId extends RouteConstraints['TId'] = ResolveId<
+    TParentRoute,
+    TCustomId,
+    TPath
+  >,
+  TSearchValidator = undefined,
+  TParams = ResolveParams<TPath>,
+  TRouteContextFn = AnyContext,
+  TBeforeLoadFn = AnyContext,
+  TLoaderDeps extends Record<string, any> = {},
+  TLoaderFn = undefined,
+  TChildren = unknown,
+  TSSR = unknown,
+  const TServerMiddlewares = unknown,
+  THandlers = undefined,
+>(
+  options: RouteOptions<
+    TRegister,
+    TParentRoute,
+    TId,
+    TCustomId,
+    TFullPath,
+    TPath,
+    TSearchValidator,
+    TParams,
+    TLoaderDeps,
+    TLoaderFn,
+    AnyContext,
+    TRouteContextFn,
+    TBeforeLoadFn,
+    TSSR,
+    TServerMiddlewares,
+    THandlers
+  >,
+) => Route<
+  TRegister,
+  TParentRoute,
+  TPath,
+  TFullPath,
+  TCustomId,
+  TId,
+  TSearchValidator,
+  TParams,
+  AnyContext,
+  TRouteContextFn,
+  TBeforeLoadFn,
+  TLoaderDeps,
+  TLoaderFn,
+  TChildren,
+  unknown,
+  TSSR,
+  TServerMiddlewares,
+  THandlers
+>
+
+/** `createRootRoute` of each framework. */
+export type CreateRootRouteFn = <
+  TRegister = Register,
+  TSearchValidator = undefined,
+  TRouterContext = {},
+  TRouteContextFn = AnyContext,
+  TBeforeLoadFn = AnyContext,
+  TLoaderDeps extends Record<string, any> = {},
+  TLoaderFn = undefined,
+  TSSR = unknown,
+  const TServerMiddlewares = unknown,
+  THandlers = undefined,
+>(
+  options?: RootRouteOptions<
+    TRegister,
+    TSearchValidator,
+    TRouterContext,
+    TRouteContextFn,
+    TBeforeLoadFn,
+    TLoaderDeps,
+    TLoaderFn,
+    TSSR,
+    TServerMiddlewares,
+    THandlers
+  >,
+) => RootRoute<
+  TRegister,
+  TSearchValidator,
+  TRouterContext,
+  TRouteContextFn,
+  TBeforeLoadFn,
+  TLoaderDeps,
+  TLoaderFn,
+  unknown,
+  unknown,
+  TSSR,
+  TServerMiddlewares,
+  THandlers
+>
+
+/** `createRootRouteWithContext` of each framework. */
+export type CreateRootRouteWithContextFn = <TRouterContext extends {}>() => <
+  TRegister = Register,
+  TRouteContextFn = AnyContext,
+  TBeforeLoadFn = AnyContext,
+  TSearchValidator = undefined,
+  TLoaderDeps extends Record<string, any> = {},
+  TLoaderFn = undefined,
+  TSSR = unknown,
+  const TServerMiddlewares = unknown,
+  THandlers = undefined,
+>(
+  options?: RootRouteOptions<
+    TRegister,
+    TSearchValidator,
+    TRouterContext,
+    TRouteContextFn,
+    TBeforeLoadFn,
+    TLoaderDeps,
+    TLoaderFn,
+    TSSR,
+    TServerMiddlewares,
+    THandlers
+  >,
+) => RootRoute<
+  TRegister,
+  TSearchValidator,
+  TRouterContext,
+  TRouteContextFn,
+  TBeforeLoadFn,
+  TLoaderDeps,
+  TLoaderFn,
+  unknown,
+  unknown,
+  TSSR,
+  TServerMiddlewares,
+  THandlers
+>
 
 export interface RouteLike {
   id: string

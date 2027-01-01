@@ -1,4 +1,4 @@
-import type { Register } from './router'
+import type { AnyRouter, Register, RegisteredRouter } from './router'
 import type {
   AnyContext,
   AnyPathParams,
@@ -7,8 +7,11 @@ import type {
   ResolveParams,
   Route,
   RouteConstraints,
+  RouteExtensions,
   UpdatableRouteOptions,
 } from './route'
+import type { RouteById, RouteIds } from './routeInfo'
+import type { ConstrainLiteral } from './utils'
 import type { AnyValidator } from './validators'
 
 export interface FileRouteTypes {
@@ -96,7 +99,7 @@ export type CreateFileRoute<
   TLoaderDeps extends Record<string, any> = {},
   TLoaderFn = undefined,
   TSSR = unknown,
-  TServerMiddlewares = unknown,
+  const TServerMiddlewares = unknown,
   THandlers = undefined,
 >(
   options?: FileRouteOptions<
@@ -153,12 +156,50 @@ export type LazyRouteOptions = Pick<
   'component' | 'errorComponent' | 'pendingComponent' | 'notFoundComponent'
 >
 
-export interface LazyRoute<in out TRoute extends AnyRoute> {
+/** Two types of one route can differ in its children, so this has only its ID and path. */
+export interface LazyRouteById<
+  in out TId extends string,
+  in out TFullPath extends string,
+> extends RouteExtensions<TId, TFullPath> {
   options: {
     id: string
   } & LazyRouteOptions
 }
 
+export type LazyRoute<TRoute extends AnyRoute> = LazyRouteById<
+  TRoute['id'],
+  TRoute['fullPath']
+>
+
 export type CreateLazyFileRoute<TRoute extends AnyRoute> = (
   opts: LazyRouteOptions,
 ) => LazyRoute<TRoute>
+
+/** `createFileRoute` of each framework. */
+export type CreateFileRouteFn = <
+  TFilePath extends keyof FileRoutesByPath,
+  TParentRoute extends AnyRoute = FileRoutesByPath[TFilePath]['parentRoute'],
+  TId extends RouteConstraints['TId'] = FileRoutesByPath[TFilePath]['id'],
+  TPath extends RouteConstraints['TPath'] = FileRoutesByPath[TFilePath]['path'],
+  TFullPath extends RouteConstraints['TFullPath'] =
+    FileRoutesByPath[TFilePath]['fullPath'],
+>(
+  path?: TFilePath,
+) => CreateFileRoute<TFilePath, TParentRoute, TId, TPath, TFullPath>
+
+/** `createLazyRoute` of each framework. */
+export type CreateLazyRouteFn = <
+  TRouter extends AnyRouter = RegisteredRouter,
+  TId extends string = string,
+  TRoute extends AnyRoute = RouteById<TRouter['routeTree'], TId>,
+>(
+  id: ConstrainLiteral<TId, RouteIds<TRouter['routeTree']>>,
+) => CreateLazyFileRoute<TRoute>
+
+/** `createLazyFileRoute` of each framework. */
+export type CreateLazyFileRouteFn = <
+  TFilePath extends keyof FileRoutesByPath,
+  TRoute extends FileRoutesByPath[TFilePath]['preLoaderRoute'],
+>(
+  id: TFilePath,
+) => CreateLazyFileRoute<TRoute>

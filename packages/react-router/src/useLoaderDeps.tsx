@@ -36,6 +36,7 @@ export type UseLoaderDepsRoute<out TId> = <
   TSelected = unknown,
   TStructuralSharing extends boolean = boolean,
 >(
+  this: { id: string },
   opts?: UseLoaderDepsBaseOptions<TRouter, TId, TSelected, TStructuralSharing> &
     StructuralSharingOption<TRouter, TSelected, TStructuralSharing>,
 ) => UseLoaderDepsResult<TRouter, TId, TSelected>
