@@ -21,12 +21,7 @@
  *   `declare` of it, text that stays as written, names imports for it.
  */
 import { NEED_KINDS } from '../clusters'
-import {
-  Declarations,
-  exportedMembers,
-  hasRuntimeValue,
-  isAliasedMember,
-} from '../declarations'
+import { Declarations, exportedMembers, hasRuntimeValue } from '../declarations'
 import { rangeCover } from '../header'
 import type { Binding, Node, SourceFile } from '../../parser'
 import type { Declaration, Named } from '../declarations'
@@ -120,7 +115,7 @@ class TypeRefs {
     // every one of them is read here)
     const unindexed = this.symbols.kind(sym) === 'ambient'
     for (const ref of b.references) {
-      if ((!ref.isType && !unindexed) || isAliasedMember(this.file, ref)) {
+      if (!ref.isType && !unindexed) {
         continue
       }
       const at = ref.node.start
@@ -588,12 +583,7 @@ export function closure(a: ClosureInput): Provenance {
     const removed = rangeCover(parts)
     for (const ref of file.references) {
       const b = ref.binding
-      if (
-        !ref.isType ||
-        b === null ||
-        b.kind === 'import' ||
-        isAliasedMember(file, ref)
-      ) {
+      if (!ref.isType || b === null || b.kind === 'import') {
         continue
       }
       const at = ref.node.start

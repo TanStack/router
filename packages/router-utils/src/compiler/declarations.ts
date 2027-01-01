@@ -318,16 +318,6 @@ export function exportedMembers(
   )
 }
 
-/**
- * Whether a reference is the `M` of an `import A = N.M`: it is a name of `N`
- * there, and what the path selects is for whoever names `A`
- * (`Declarations.at`).
- */
-export function isAliasedMember(file: SourceFile, ref: Reference): boolean {
-  const parent = ref.isType ? file.parentOf(ref.node) : null
-  return parent?.type === 'TSQualifiedName' && parent.right === ref.node
-}
-
 /** What a reference names. */
 export interface Named {
   /** It names the value: the name is used, and so is what its text names. */
