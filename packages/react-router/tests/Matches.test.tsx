@@ -19,6 +19,7 @@ import {
   createRoute,
   createRouter,
   isMatch,
+  retainSearchParams,
   useMatchRoute,
   useMatches,
 } from '../src'
@@ -153,6 +154,69 @@ test('should show pendingComponent of root route', async () => {
 
   expect(await rendered.findByTestId('root-pending')).toBeInTheDocument()
   expect(await rendered.findByTestId('root-content')).toBeInTheDocument()
+})
+
+test('useMatchRoute keeps matching during a search-only navigation with retained search', async () => {
+  const matches: Array<boolean> = []
+  const loaderStarted = createControlledPromise<void>()
+  const releaseLoader = createControlledPromise<void>()
+  const validateSearch = (
+    search: Record<string, unknown>,
+  ): { tab?: string } => ({
+    tab: typeof search.tab === 'string' ? search.tab : undefined,
+  })
+  const root = createRootRoute<unknown, typeof validateSearch>({
+    component: Outlet,
+    validateSearch,
+    search: { middlewares: [retainSearchParams<{ tab?: string }>(['tab'])] },
+  })
+  const route = createRoute({
+    getParentRoute: () => root,
+    path: '/items',
+    loaderDeps: ({ search }) => ({ tab: search.tab }),
+    loader: ({ deps }) => {
+      if (deps.tab === 'second') {
+        loaderStarted.resolve()
+        return releaseLoader
+      }
+      return undefined
+    },
+    component: function Items() {
+      const matchRoute = useMatchRoute()
+      matches.push(Boolean(matchRoute({ to: '/items' })))
+      return <div>{route.useSearch().tab}</div>
+    },
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([route]),
+    history: createMemoryHistory({ initialEntries: ['/items?tab=first'] }),
+  })
+  render(<RouterProvider router={router} />)
+  await screen.findByText('first')
+
+  await act(async () => {
+    void router.navigate({ to: '/items', search: { tab: 'second' } })
+    await loaderStarted
+  })
+
+  expect(router.matchRoute({ to: '/items' })).toEqual({})
+  expect(router.matchRoute({ to: '/items' }, { pending: true })).toEqual({})
+  expect(
+    router.matchRoute(
+      { to: '/items', search: { tab: 'first' } },
+      { pending: true },
+    ),
+  ).toBe(false)
+
+  await act(async () => {
+    releaseLoader.resolve()
+  })
+  await screen.findByText('second')
+  expect(matches).toContain(true)
+  expect(matches).not.toContain(false)
+  expect(router.matchRoute({ to: '/items', search: { tab: 'first' } })).toBe(
+    false,
+  )
 })
 
 test('useMatchRoute follows superseding pending locations', async () => {
