@@ -1,134 +1,19 @@
 'use client'
 
 import * as React from 'react'
+import { _blockNavigation, _idleBlocker } from '@tanstack/router-core'
 import { useRouter } from './useRouter'
+import { useLayoutEffect } from './utils'
 import type {
-  BlockerFnArgs,
-  HistoryAction,
-  HistoryLocation,
-} from '@tanstack/history'
-import type {
-  AnyRoute,
   AnyRouter,
-  ParseRoute,
+  BlockerResolver,
+  LegacyBlockerFn,
+  LegacyBlockerOpts,
   RegisteredRouter,
+  UseBlockerOpts,
+  _AnyBlockerOpts,
+  _BlockerArgs,
 } from '@tanstack/router-core'
-
-type ShouldBlockFnLocation<
-  out TRouteId,
-  out TFullPath,
-  out TAllParams,
-  out TFullSearchSchema,
-> = {
-  routeId: TRouteId
-  fullPath: TFullPath
-  pathname: string
-  params: TAllParams
-  search: TFullSearchSchema
-}
-
-type AnyShouldBlockFnLocation = ShouldBlockFnLocation<any, any, any, any>
-type MakeShouldBlockFnLocationUnion<
-  TRouter extends AnyRouter = RegisteredRouter,
-  TRoute extends AnyRoute = ParseRoute<TRouter['routeTree']>,
-> = TRoute extends any
-  ? ShouldBlockFnLocation<
-      TRoute['id'],
-      TRoute['fullPath'],
-      TRoute['types']['allParams'],
-      TRoute['types']['fullSearchSchema']
-    >
-  : never
-
-type BlockerResolver<TRouter extends AnyRouter = RegisteredRouter> =
-  | {
-      status: 'blocked'
-      current: MakeShouldBlockFnLocationUnion<TRouter>
-      next: MakeShouldBlockFnLocationUnion<TRouter>
-      action: HistoryAction
-      proceed: () => void
-      reset: () => void
-    }
-  | {
-      status: 'idle'
-      current: undefined
-      next: undefined
-      action: undefined
-      proceed: undefined
-      reset: undefined
-    }
-
-type ShouldBlockFnArgs<TRouter extends AnyRouter = RegisteredRouter> = {
-  current: MakeShouldBlockFnLocationUnion<TRouter>
-  next: MakeShouldBlockFnLocationUnion<TRouter>
-  action: HistoryAction
-}
-
-export type ShouldBlockFn<TRouter extends AnyRouter = RegisteredRouter> = (
-  args: ShouldBlockFnArgs<TRouter>,
-) => boolean | Promise<boolean>
-export type UseBlockerOpts<
-  TRouter extends AnyRouter = RegisteredRouter,
-  TWithResolver extends boolean = boolean,
-> = {
-  shouldBlockFn: ShouldBlockFn<TRouter>
-  enableBeforeUnload?: boolean | (() => boolean)
-  disabled?: boolean
-  withResolver?: TWithResolver
-}
-
-type LegacyBlockerFn = () => Promise<any> | any
-type LegacyBlockerOpts = {
-  blockerFn?: LegacyBlockerFn
-  condition?: boolean | any
-}
-
-function _resolveBlockerOpts(
-  opts?: UseBlockerOpts | LegacyBlockerOpts | LegacyBlockerFn,
-  condition?: boolean | any,
-): UseBlockerOpts {
-  if (opts === undefined) {
-    return {
-      shouldBlockFn: () => true,
-      withResolver: false,
-    }
-  }
-
-  if ('shouldBlockFn' in opts) {
-    return opts
-  }
-
-  if (typeof opts === 'function') {
-    const shouldBlock = Boolean(condition ?? true)
-
-    const _customBlockerFn = async () => {
-      if (shouldBlock) return await opts()
-      return false
-    }
-
-    return {
-      shouldBlockFn: _customBlockerFn,
-      enableBeforeUnload: shouldBlock,
-      withResolver: false,
-    }
-  }
-
-  const shouldBlock = Boolean(opts.condition ?? true)
-  const fn = opts.blockerFn
-
-  const _customBlockerFn = async () => {
-    if (shouldBlock && fn !== undefined) {
-      return await fn()
-    }
-    return shouldBlock
-  }
-
-  return {
-    shouldBlockFn: _customBlockerFn,
-    enableBeforeUnload: shouldBlock,
-    withResolver: fn === undefined,
-  }
-}
 
 export function useBlocker<
   TRouter extends AnyRouter = RegisteredRouter,
@@ -151,140 +36,45 @@ export function useBlocker(
 ): BlockerResolver
 
 export function useBlocker(
-  opts?: UseBlockerOpts | LegacyBlockerOpts | LegacyBlockerFn,
+  opts?: _AnyBlockerOpts,
   condition?: boolean | any,
 ): BlockerResolver | void {
-  const {
-    shouldBlockFn,
-    enableBeforeUnload = true,
-    disabled = false,
-    withResolver = false,
-  } = _resolveBlockerOpts(opts, condition)
-
   const router = useRouter()
-  const { history } = router
-
-  const [resolver, setResolver] = React.useState<BlockerResolver>({
-    status: 'idle',
-    current: undefined,
-    next: undefined,
-    action: undefined,
-    proceed: undefined,
-    reset: undefined,
+  const [resolver, setResolver] = React.useState<BlockerResolver>(_idleBlocker)
+  const disabled = !!(opts as UseBlockerOpts | undefined)?.disabled
+  // The arguments of the page on screen, not of a render that suspended.
+  const latest = React.useMemo<{ args?: _BlockerArgs; stop?: () => void }>(
+    () => ({}),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- another history gets a blocker of its own
+    [router, router.history],
+  )
+  // A child can navigate in a layout effect: those run after all insertion
+  // effects.
+  React.useInsertionEffect(() => {
+    latest.args = [opts, condition]
+    return () => {
+      latest.args = undefined
+    }
   })
 
-  React.useEffect(() => {
-    const blockerFnComposed = async (blockerFnArgs: BlockerFnArgs) => {
-      function getLocation(
-        location: HistoryLocation,
-      ): AnyShouldBlockFnLocation {
-        const parsedLocation = router.parseLocation(location)
-        const [, rawParams, foundRoute] = router.getMatchedRoutes(
-          parsedLocation.pathname,
-        )
-        if (foundRoute === undefined) {
-          return {
-            routeId: '__notFound__',
-            fullPath: parsedLocation.pathname,
-            pathname: parsedLocation.pathname,
-            params: rawParams,
-            search: router.options.parseSearch(location.search),
-          }
-        }
-
-        return {
-          routeId: foundRoute.id,
-          fullPath: foundRoute.fullPath,
-          pathname: parsedLocation.pathname,
-          params: rawParams,
-          search: router.options.parseSearch(location.search),
-        }
-      }
-
-      const current = getLocation(blockerFnArgs.currentLocation)
-      const next = getLocation(blockerFnArgs.nextLocation)
-
-      if (
-        current.routeId === '__notFound__' &&
-        next.routeId !== '__notFound__'
-      ) {
-        return false
-      }
-
-      const shouldBlock = await shouldBlockFn({
-        action: blockerFnArgs.action,
-        current,
-        next,
-      })
-      if (!withResolver) {
-        return shouldBlock
-      }
-
-      if (!shouldBlock) {
-        return false
-      }
-
-      const promise = new Promise<boolean>((resolve) => {
-        setResolver({
-          status: 'blocked',
-          current,
-          next,
-          action: blockerFnArgs.action,
-          proceed: () => resolve(false),
-          reset: () => resolve(true),
-        })
-      })
-
-      const canNavigateAsync = await promise
-      setResolver({
-        status: 'idle',
-        current: undefined,
-        next: undefined,
-        action: undefined,
-        proceed: undefined,
-        reset: undefined,
-      })
-
-      return canNavigateAsync
+  const stop = () => {
+    latest.stop?.()
+    latest.stop = undefined
+  }
+  // A passive effect would start after the page is on screen. A layout effect
+  // would stop while a boundary hides the page behind its fallback.
+  useLayoutEffect(() => {
+    if (disabled) {
+      stop()
+    } else {
+      latest.stop ??= _blockNavigation(router, () => latest.args, setResolver)
     }
-
-    return disabled
-      ? undefined
-      : history.block({ blockerFn: blockerFnComposed, enableBeforeUnload })
-  }, [
-    shouldBlockFn,
-    enableBeforeUnload,
-    disabled,
-    withResolver,
-    history,
-    router,
-  ])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `latest` is one per router
+  }, [latest, disabled])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `latest` is one per router
+  React.useEffect(() => stop, [latest])
 
   return resolver
-}
-
-const _resolvePromptBlockerArgs = (
-  props: PromptProps | LegacyPromptProps,
-): UseBlockerOpts => {
-  if ('shouldBlockFn' in props) {
-    return { ...props }
-  }
-
-  const shouldBlock = Boolean(props.condition ?? true)
-  const fn = props.blockerFn
-
-  const _customBlockerFn = async () => {
-    if (shouldBlock && fn !== undefined) {
-      return await fn()
-    }
-    return shouldBlock
-  }
-
-  return {
-    shouldBlockFn: _customBlockerFn,
-    enableBeforeUnload: shouldBlock,
-    withResolver: fn === undefined,
-  }
 }
 
 export function Block<
@@ -298,20 +88,14 @@ export function Block<
 export function Block(opts: LegacyPromptProps): React.ReactNode
 
 export function Block(opts: PromptProps | LegacyPromptProps): React.ReactNode {
-  const { children, ...rest } = opts
-  const args = _resolvePromptBlockerArgs(rest)
-
-  const resolver = useBlocker(args)
-  return children
-    ? typeof children === 'function'
-      ? children(resolver as any)
-      : children
-    : null
+  const resolver = useBlocker(opts as UseBlockerOpts)
+  const { children } = opts
+  return typeof children === 'function'
+    ? children(resolver as any)
+    : children || null
 }
 
-type LegacyPromptProps = {
-  blockerFn?: LegacyBlockerFn
-  condition?: boolean | any
+type LegacyPromptProps = LegacyBlockerOpts & {
   children?: React.ReactNode | ((params: BlockerResolver) => React.ReactNode)
 }
 

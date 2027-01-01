@@ -57,7 +57,7 @@ type ShouldBlockFnArgs = {
 
 - Optional
 - Type: `BlockerFn`
-- The function that returns a `boolean` or `Promise<boolean>` indicating whether to allow navigation.
+- The function that returns a `boolean` or `Promise<boolean>` indicating whether to block the navigation.
 
 ### `options.condition` option (⚠️ deprecated)
 
@@ -127,6 +127,7 @@ function MyComponent() {
         </div>
       )}
     </>
+  )
 }
 ```
 

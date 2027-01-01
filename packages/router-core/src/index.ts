@@ -5,6 +5,19 @@ export type { DeferredPromiseState, DeferredPromise } from './defer'
 export { invariant } from './invariant'
 export { preloadWarning } from './link'
 export {
+  blockNavigation as _blockNavigation,
+  idleBlocker as _idleBlocker,
+} from './blocker'
+export type {
+  AnyBlockerOpts as _AnyBlockerOpts,
+  BlockerArgs as _BlockerArgs,
+  BlockerResolver,
+  LegacyBlockerFn,
+  LegacyBlockerOpts,
+  ShouldBlockFn,
+  UseBlockerOpts,
+} from './blocker'
+export {
   getDocumentLocation as _getDocumentLocation,
   getLinkState as _getLinkState,
 } from './link-state'

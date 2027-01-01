@@ -282,7 +282,11 @@ export {
   ScrollRestoration,
 } from './ScrollRestoration'
 
-export type { UseBlockerOpts, ShouldBlockFn } from './useBlocker'
+export type {
+  BlockerResolver,
+  UseBlockerOpts,
+  ShouldBlockFn,
+} from '@tanstack/router-core'
 export { useBlocker, Block } from './useBlocker'
 
 export { useNavigate, Navigate } from './useNavigate'
