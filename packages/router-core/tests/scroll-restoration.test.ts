@@ -259,6 +259,79 @@ describe('setupScrollRestoration', () => {
     })
   })
 
+  test('leaves the window to the hash of a navigation before the app is mounted', async () => {
+    const windowScrollTo = vi.fn()
+    vi.stubGlobal('scrollX', 0)
+    vi.stubGlobal('scrollY', 120)
+    vi.stubGlobal('scrollTo', windowScrollTo)
+    const router = createRouter({
+      scrollRestoration: true,
+      getScrollRestorationKey: (location) => `unit-mount-${location.pathname}`,
+    })
+    const page = router.latestLocation
+    const other = getLocation(router, '/other')
+    document.dispatchEvent(new Event('scroll'))
+    emitNavigation(router, 'onBeforeLoad', page, other)
+
+    await router.navigate({ to: '/', hash: 'section' })
+    emitNavigation(router, 'onRendered', other, router.latestLocation)
+
+    expect(windowScrollTo).not.toHaveBeenCalled()
+  })
+
+  test('only Back returns to the old position of a page with a hash', async () => {
+    const windowScrollTo = vi.fn()
+    vi.stubGlobal('scrollX', 0)
+    vi.stubGlobal('scrollY', 0)
+    vi.stubGlobal('scrollTo', windowScrollTo)
+    const rootRoute = new BaseRootRoute({})
+    const page = (path: string) =>
+      new BaseRoute({ getParentRoute: () => rootRoute, path })
+    const router = createTestRouter({
+      routeTree: rootRoute.addChildren([page('/'), page('/docs')]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      scrollRestoration: true,
+      getScrollRestorationKey: (location) => `unit-back-${location.pathname}`,
+    })
+    // Like the adapters.
+    router.startTransition = async (publish) => {
+      publish()
+      return true
+    }
+    router.history.subscribe(router.load)
+    const open = (href: string, navigate: () => void) => {
+      windowScrollTo.mockClear()
+      navigate()
+      return vi.waitFor(() => {
+        expect(router.state.status).toBe('idle')
+        expect(router.state.resolvedLocation?.href).toBe(href)
+      })
+    }
+    const openDocs = (replace?: boolean) =>
+      open('/docs#install', () =>
+        router.navigate({ to: '/docs', hash: 'install', replace }),
+      )
+    const openStart = () => open('/', () => router.navigate({ to: '/' }))
+
+    await router.load()
+    await openDocs()
+    expect(windowScrollTo).not.toHaveBeenCalled()
+    vi.stubGlobal('scrollY', 120)
+    document.dispatchEvent(new Event('scroll'))
+
+    await openStart()
+    await open('/docs#install', () => router.history.back())
+    expect(windowScrollTo).toHaveBeenCalledWith(
+      expect.objectContaining({ top: 120 }),
+    )
+
+    for (const replace of [false, true]) {
+      await openStart()
+      await openDocs(replace)
+      expect(windowScrollTo).not.toHaveBeenCalled()
+    }
+  })
+
   test('resets a configured element when its cached selector becomes stale', () => {
     const element = document.createElement('div')
     element.id = 'unit-stale-selector-element'

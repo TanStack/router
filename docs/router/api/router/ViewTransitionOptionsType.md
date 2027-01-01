@@ -16,6 +16,7 @@ interface ViewTransitionOptions {
         pathChanged: boolean
         hrefChanged: boolean
         hashChanged: boolean
+        action?: HistoryAction
       }) => Array<string> | false)
 }
 ```
@@ -32,6 +33,7 @@ The `ViewTransitionOptions` type accepts an object with a single property:
   pathChanged: boolean
   hrefChanged: boolean
   hashChanged: boolean
+  action?: HistoryAction
 }) => (Array<string> | false))`
 - Required
 - Either one of:
@@ -39,3 +41,6 @@ The `ViewTransitionOptions` type accepts an object with a single property:
   - A function that accepts `locationChangeInfo` object and returns either:
     - An array of strings that will be passed to the `document.startViewTransition({update, types}) call`
     - or `false` to skip the view transition
+- `action` is what the history did to get to the page: `'PUSH'`, `'REPLACE'`, `'BACK'`, `'FORWARD'` or `'GO'`. A redirect does not change it. It is `undefined` if the history did nothing, for example for the first page.
+
+The [navigation guide](../../guide/navigation.md#view-transitions) has an example that tells Back from other navigations.

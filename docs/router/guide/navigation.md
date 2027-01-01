@@ -790,6 +790,49 @@ Think of the `Navigate` component as a way to navigate to a route immediately wh
 
 The `router.navigate` method is the same as the `navigate` function returned by `useNavigate` and accepts the same [`NavigateOptions` interface](#navigateoptions-interface). Unlike the `useNavigate` hook, it is available anywhere your `router` instance is available and is thus a great way to navigate imperatively from anywhere in your application, including outside of your framework.
 
+## View Transitions
+
+With `viewTransition`, the browser animates the change to the new page with [`document.startViewTransition()`](https://developer.mozilla.org/en-US/docs/Web/API/Document/startViewTransition). Set it for a single navigation:
+
+```tsx
+const link = (
+  <Link to="/posts/$postId" params={{ postId }} viewTransition>
+    Read more
+  </Link>
+)
+```
+
+Or set the router option `defaultViewTransition`. It also applies to the browser's back and forward buttons and to `router.history.back()`:
+
+```tsx
+const router = createRouter({
+  routeTree,
+  defaultViewTransition: true,
+})
+```
+
+To decide for each navigation, use a function for the [`types`](../api/router/ViewTransitionOptionsType.md) of the transition. Return the types that your CSS selects with `:active-view-transition-type()`, an empty array for a transition without types, or `false` for no transition:
+
+```tsx
+const router = createRouter({
+  routeTree,
+  defaultViewTransition: {
+    types: ({ fromLocation, pathChanged, action }) => {
+      // Not for the first page, and not when only the search params or hash change
+      if (!fromLocation || !pathChanged) {
+        return false
+      }
+
+      return [action === 'BACK' ? 'slide-right' : 'slide-left']
+    },
+  },
+})
+```
+
+The `action` is `'PUSH'`, `'REPLACE'`, `'BACK'`, `'FORWARD'`, or `'GO'` after `router.history.go()` and after a jump over several entries. A redirect does not change the action of its navigation.
+
+`router.invalidate()` reloads the page on screen without a transition.
+
 ## `useMatchRoute` and `<MatchRoute>`
 
 The `useMatchRoute` hook and `<MatchRoute>` component are the same thing, but the hook is a bit more flexible. They both accept the standard navigation `ToOptions` interface, either as options or props, to determine whether a route is currently matched. The `pending` option checks whether the route is currently pending (e.g. the router is currently transitioning to that route). This can be extremely useful for showing optimistic UI around where a user is navigating:

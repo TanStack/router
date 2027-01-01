@@ -1,5 +1,13 @@
 import { act, useEffect, useRef } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest'
 import {
   cleanup,
   fireEvent,
@@ -2083,6 +2091,36 @@ describe('history: History gives correct notifcations and state', () => {
     expect(results).toEqual([{ type: 'PUSH' }, { type: 'BACK' }])
 
     unsub()
+  })
+
+  it('should tell the types of a view transition what happened', async () => {
+    Object.assign(document, { startViewTransition: vi.fn() })
+    onTestFinished(() => {
+      delete (document as any).startViewTransition
+    })
+    const actions: Array<string | undefined> = []
+    const types = ({ action }: { action?: string }): false => {
+      actions.push(action)
+      return false
+    }
+
+    const { router: router } = createHistoryRouter()
+
+    render(<RouterProvider router={router} defaultViewTransition={{ types }} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Posts' }))
+
+    expect(
+      await screen.findByRole('heading', { name: 'Posts' }),
+    ).toBeInTheDocument()
+
+    act(() => router.history.back())
+
+    expect(
+      await screen.findByRole('heading', { name: 'Index' }),
+    ).toBeInTheDocument()
+
+    expect(actions).toEqual([undefined, 'PUSH', 'BACK'])
   })
 
   it('should work more complex scenario', async () => {
