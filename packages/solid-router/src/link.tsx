@@ -9,9 +9,8 @@ import {
 import { isServer } from '@tanstack/router-core/isServer'
 import { Dynamic, assign } from 'solid-js/web'
 import { useRouter } from './useRouter'
-import { nearestMatchContext } from './matchContext'
+import { createLinkLocation, nearestMatchContext } from './matchContext'
 
-import { useHydrated } from './ClientOnly'
 import type {
   AnyRouter,
   Constrain,
@@ -72,10 +71,9 @@ function createLinkParts(options: ElementProps, from?: string): LinkParts {
     return [() => state, (target) => assignLinkProps(target, options, state)]
   }
 
-  // Outside of every match, links build from the live location.
   const currentLocation =
     Solid.useContext(nearestMatchContext)[2 /* location */] ??
-    router.stores.location.get
+    createLinkLocation(router)
 
   // The Link's own destination options, replaced only when a destination prop
   // changes: the router reuses a location built from the same object without
@@ -94,9 +92,6 @@ function createLinkParts(options: ElementProps, from?: string): LinkParts {
     return dest
   })
 
-  // Only a hydrating client renders the server's hash-less active state first.
-  const hasHydrated = Solid.sharedConfig.context ? useHydrated() : undefined
-
   // An unchanged result keeps its identity, so a navigation that leaves the
   // Link as it was notifies nothing downstream.
   const linkState = Solid.createMemo((prev?: _LinkState) => {
@@ -104,14 +99,7 @@ function createLinkParts(options: ElementProps, from?: string): LinkParts {
     const destination = dest()
     // Clicks and preloads go where the href points.
     destination._fromLocation = location
-    return _getLinkState(
-      router,
-      destination,
-      options,
-      location,
-      prev,
-      hasHydrated && !hasHydrated() ? '' : undefined,
-    )
+    return _getLinkState(router, destination, options, location, prev)
   })
 
   const preload = () => {

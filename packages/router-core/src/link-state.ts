@@ -18,6 +18,17 @@ export type LinkState = [
 ]
 
 /**
+ * What links show until they are hydrated: the location that the server has
+ * rendered the document for. The server never knows a hash.
+ */
+export function getDocumentLocation(router: AnyRouter): ParsedLocation {
+  const location = router._document ?? router.stores.location.get()
+  return (router._document = location.hash
+    ? { ...location, hash: '' }
+    : location)
+}
+
+/**
  * Derives what a link shows while its route presents `location`. An unchanged
  * result keeps its identity: a navigation that leaves the link as it was has
  * nothing to update.
@@ -33,8 +44,6 @@ export function getLinkState(
   }: { to?: unknown } & Pick<LinkOptionsProps, 'disabled' | 'activeOptions'>,
   location: ParsedLocation,
   previous?: LinkState,
-  // Without a hash, a link that compares it is never active.
-  hash: string | null = location.hash,
 ): LinkState {
   let href = typeof to === 'string' && getUrlScheme(to) ? to : undefined
   // Only a URL that the router did not format itself can be dangerous.
@@ -72,7 +81,7 @@ export function getLinkState(
           current.startsWith(target) &&
           (current.length === target.length ||
             current[target.length] === '/')) &&
-      (!activeOptions?.includeHash || hash === next.hash) &&
+      (!activeOptions?.includeHash || location.hash === next.hash) &&
       (!(activeOptions?.includeSearch ?? true) ||
         deepEqual(
           location.search,

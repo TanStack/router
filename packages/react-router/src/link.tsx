@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import {
+  _getDocumentLocation,
   _getLinkState,
   deepEqual,
   functionalUpdate,
@@ -34,7 +35,7 @@ type LinkView = readonly [
   scope: LinkScope,
   destination: any,
   getState: () => _LinkState,
-  getHydrationState?: false | (() => _LinkState),
+  getHydrationState: () => _LinkState,
 ]
 
 /**
@@ -163,7 +164,7 @@ export function useLinkProps<
   const [href, isActive, destination] = React.useSyncExternalStore(
     scope[1 /* subscribe */],
     getState,
-    getHydrationState || getState,
+    getHydrationState,
   )
   const externalLink = isActive === undefined && href
   const linkDisabled = disabled || href === undefined
@@ -312,12 +313,10 @@ function createLinkView(
   const dest = { ...options }
   let source: ParsedLocation | undefined
   let state: _LinkState | undefined
-  let hydrationState: _LinkState | undefined
 
-  const getState = (): _LinkState => {
-    // Read the location once and record it only after deriving: a
-    // derivation that throws is retried instead of caching its state.
-    const location = scope[0 /* getSource */]()
+  const getState = (location = scope[0 /* getSource */]()): _LinkState => {
+    // Record the location only after deriving: a derivation that throws is
+    // retried instead of caching its state.
     if (location !== source) {
       dest._fromLocation = location
       state = _getLinkState(router, dest, dest, location, state)
@@ -330,19 +329,8 @@ function createLinkView(
     scope,
     dest,
     getState,
-    // Hydration renders the server's markup, which has no hash, so an active
-    // hash-sensitive link hydrates inactive and React rerenders it after.
-    dest.activeOptions?.includeHash &&
-      (() => {
-        const state = getState()
-        return state[1 /* isActive */]
-          ? (hydrationState ??= [
-              state[0 /* href */],
-              false,
-              state[2 /* destination */],
-            ])
-          : state
-      }),
+    // React compares it with the current state once the link is hydrated.
+    () => getState(_getDocumentLocation(router)),
   ]
 }
 
@@ -489,9 +477,6 @@ function getServerLinkProps(
     options,
     options,
     router.stores.location.get(),
-    undefined,
-    // The server does not know it.
-    null,
   )
   const props = collectElementProps(options, host)
   props.ref = forwardedRef
