@@ -628,9 +628,7 @@ export function startCompilerPlugin(
                     )
                   }
 
-                  await this.environment.transformRequest(
-                    `${absPath}?${SERVER_FN_LOOKUP}`,
-                  )
+                  await this.environment.transformRequest(absPath)
 
                   // Re-check after lazy compilation
                   if (serverFnsById[fnId]) {
