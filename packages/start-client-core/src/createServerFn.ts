@@ -271,8 +271,10 @@ export async function executeMiddleware(
   const callNextMiddleware = async (
     callerCtx: ServerFnMiddlewareResult,
     userCtx?: ServerFnMiddlewareResult,
+    parentValidatorInput?: { input: unknown },
   ): Promise<ServerFnMiddlewareResult> => {
     let ctx = callerCtx
+    let validatorState = parentValidatorInput
     if (userCtx !== undefined) {
       // Assign after the spreads: an object literal with properties after a
       // second spread defines each of them through a slow runtime call.
@@ -304,8 +306,22 @@ export async function executeMiddleware(
       }
       const validator = options.validator
       if (validator && env === 'server') {
-        // Execute the middleware's input function
-        ctx.data = await execValidator(validator, ctx.data)
+        // Each validator sees the original input with earlier validated
+        // fields applied, and its output is composed with earlier outputs.
+        if (validatorState) {
+          const output = await execValidator(
+            validator,
+            composeValidatorData(validatorState.input, ctx.data),
+          )
+          ctx.data = composeValidatorData(ctx.data, output)
+        } else {
+          // Snapshot the original input so a validator that mutates its
+          // argument cannot affect what later validators receive.
+          validatorState = {
+            input: isPlainRecord(ctx.data) ? { ...ctx.data } : ctx.data,
+          }
+          ctx.data = await execValidator(validator, ctx.data)
+        }
       }
 
       const middlewareFn = env === 'client' ? options.client : options.server
@@ -313,7 +329,7 @@ export async function executeMiddleware(
         result = await middlewareFn({
           ...ctx,
           next: (nextCtx = {} as ServerFnMiddlewareResult) =>
-            callNextMiddleware(ctx, nextCtx),
+            callNextMiddleware(ctx, nextCtx, validatorState),
         })
 
         if (result instanceof Response) {
@@ -858,6 +874,20 @@ export type ServerFnMiddlewareResult = ServerFnMiddlewareOptions & {
   result?: unknown
   /** Present only when the call failed. Holds the thrown value, even `undefined`. */
   error?: unknown
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object') {
+    return false
+  }
+  const proto = Object.getPrototypeOf(value)
+  return proto === null || proto === Object.prototype
+}
+
+function composeValidatorData(previous: unknown, output: unknown): unknown {
+  return isPlainRecord(previous) && isPlainRecord(output)
+    ? { ...previous, ...output }
+    : output
 }
 
 export type NextFn = (

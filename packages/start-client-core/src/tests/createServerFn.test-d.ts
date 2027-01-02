@@ -977,3 +977,41 @@ test('createServerFn respects TsrSerializable', () => {
     Promise<{ nested: { custom: MyCustomTypeSerializable } }>
   >()
 })
+
+test('validator output keeps the earlier value when a later key is optional', () => {
+  const middleware = createMiddleware({ type: 'function' })
+    .validator(() => ({ value: 123 }))
+    .server(({ next }) => next())
+
+  const fn = createServerFn()
+    .middleware([middleware])
+    .validator((): { value?: string } => ({}))
+    .handler(({ data }) => {
+      // `value` may still be the earlier number at runtime, so the type must
+      // not narrow to `string | undefined`.
+      expectTypeOf(data.value).toEqualTypeOf<
+        string | number | undefined
+      >()
+      return data
+    })
+
+  expectTypeOf(fn).toBeFunction()
+})
+
+test('validator output replaces a nested object shallowly', () => {
+  const middleware = createMiddleware({ type: 'function' })
+    .validator(() => ({ user: { id: 1 } }))
+    .server(({ next }) => next())
+
+  const fn = createServerFn()
+    .middleware([middleware])
+    .validator(() => ({ user: { name: 'Ada' } }))
+    .handler(({ data }) => {
+      // The later object replaces the earlier one at runtime, so the type
+      // must not promise `{ id } & { name }`.
+      expectTypeOf(data.user).toEqualTypeOf<{ name: string }>()
+      return data
+    })
+
+  expectTypeOf(fn).toBeFunction()
+})
