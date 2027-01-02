@@ -220,6 +220,9 @@ export const MatchRoute = Vue.defineComponent({
     caseSensitive: {
       type: Boolean,
       required: false,
+      // Without this Vue turns a missing Boolean prop into `false`, which would
+      // hide the router's own `caseSensitive` option.
+      default: undefined,
     },
     includeSearch: {
       type: Boolean,
