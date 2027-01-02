@@ -234,11 +234,14 @@ function createLinkProps(
       baseStyle || stateStyle ? { ...baseStyle, ...stateStyle } : undefined
     const baseClass = options.class
     const stateClass = stateProps.class
-    const className = baseClass
-      ? stateClass
-        ? `${baseClass} ${stateClass}`
-        : baseClass
-      : stateClass
+    const className =
+      baseClass && stateClass
+        ? typeof baseClass === 'string' && typeof stateClass === 'string'
+          ? `${baseClass} ${stateClass}`
+          : [flattenClass(baseClass), flattenClass(stateClass)]
+              .filter(Boolean)
+              .join(' ')
+        : baseClass || stateClass
 
     return {
       ...base,
@@ -442,6 +445,26 @@ type LinkState = [
 ]
 
 const isStore = (value: any): boolean => !!value?.[Solid.$PROXY]
+
+// Class values can be arrays or objects, not only strings. Flatten them
+// before merging so they are not stringified with commas or as objects.
+function flattenClass(value: unknown): string {
+  if (!value) {
+    return ''
+  }
+  if (typeof value === 'string') {
+    return value
+  }
+  if (Array.isArray(value)) {
+    return value.map(flattenClass).filter(Boolean).join(' ')
+  }
+  if (typeof value === 'object') {
+    return Object.keys(value)
+      .filter((key) => (value as Record<string, unknown>)[key])
+      .join(' ')
+  }
+  return ''
+}
 
 // Props that decide where and how a Link navigates.
 const NAVIGATION_KEYS = [
