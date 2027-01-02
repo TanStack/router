@@ -199,10 +199,10 @@ const secret = getSecret() // ❌ Throws error
 Reading `process.env` at module scope is wrong for **two** reasons, not one:
 
 1. **Security:** the value can be inlined into the client bundle.
-2. **Runtime correctness:** on Cloudflare Workers and other edge SSR runtimes, env is injected per-request. Module-level code runs at module load, before the env exists, so the read evaluates to `undefined` even on the server.
+2. **Runtime correctness:** the read happens once, when the module loads, and keeps that value for as long as the server instance runs. On Cloudflare Workers, a [reused isolate](https://developers.cloudflare.com/workers/runtime-apis/bindings/#making-changes-to-bindings) can keep the old value after a variable or secret has changed.
 
 ```tsx
-// ❌ Leaks to client AND is undefined under Worker SSR
+// ❌ Can leak to the client AND is read only once per server instance
 const apiKey = process.env.SECRET_KEY
 
 // ✅ Wrap in a server-only function — read happens per call, on the server

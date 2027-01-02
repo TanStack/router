@@ -27,7 +27,7 @@ This skill covers the **server half** of authentication: session storage, cookie
 
 > **CRITICAL**: Protect the data/API boundary first. Server functions, server routes, and other API endpoints that touch private data must enforce auth **inside the handler** or middleware. Route guards are route UX, not the data security boundary.
 > **CRITICAL**: Validating the _shape_ of a client-supplied identifier (`z.string().uuid().parse(...)`) is not authorization. A parsed UUID is still _some_ tenant — re-check membership against the session principal before using it.
-> **CRITICAL**: Read session/cookies inside `.handler()` or middleware `.server()`, not at module scope. Module-level reads run before requests exist (and are also undefined on Cloudflare Workers).
+> **CRITICAL**: Read session/cookies inside `.handler()` or middleware `.server()`, not at module scope. Module-level reads run before requests exist.
 
 ## Production Checklist
 
@@ -401,7 +401,7 @@ export function signSession(payload) {
 }
 ```
 
-On Cloudflare Workers and other edge runtimes, the module-level read evaluates to `undefined` even on the server because env is injected per-request. See [start-core/execution-model](../execution-model/SKILL.md).
+The module-level read happens once per server instance, so on Cloudflare Workers a reused isolate can keep the old secret after a rotation. See [start-core/execution-model](../execution-model/SKILL.md).
 
 ### MEDIUM: Long-lived sessions with no rotation
 
