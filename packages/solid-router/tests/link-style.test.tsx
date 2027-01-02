@@ -216,3 +216,32 @@ test('switches between default and custom state props without stale attributes',
   await router.navigate({ to: '/' })
   await waitFor(() => expect(link).not.toHaveClass('active'))
 })
+
+test('merges array and object class values without stringifying them', async () => {
+  renderLinks(() => (
+    <>
+      <Link
+        to="/target"
+        class={['a b', 'c d'] as unknown as string}
+        activeProps={{
+          class: { active: true, hidden: false } as unknown as string,
+        }}
+      >
+        Array classes
+      </Link>
+      <Link
+        to="/"
+        class="base"
+        inactiveProps={{ class: ['idle', 'muted'] as unknown as string }}
+      >
+        Inactive classes
+      </Link>
+    </>
+  ))
+  const active = await screen.findByRole('link', { name: 'Array classes' })
+  expect(active.getAttribute('class')).toBe('a b c d active')
+  const inactive = await screen.findByRole('link', {
+    name: 'Inactive classes',
+  })
+  expect(inactive.getAttribute('class')).toBe('base idle muted')
+})
