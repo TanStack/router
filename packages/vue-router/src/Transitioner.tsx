@@ -27,6 +27,7 @@ export function useTransitionerSetup() {
       params: true,
       hash: true,
       state: true,
+      leaveParams: true,
       _includeValidateSearch: true,
     })
 

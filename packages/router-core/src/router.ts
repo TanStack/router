@@ -1919,6 +1919,7 @@ export class RouterCore<
 
     const build = (
       dest: BuildNextOptions & {
+        leaveParams?: boolean
         unmaskOnReload?: boolean
       } = {},
     ): ParsedLocation => {
@@ -1993,7 +1994,7 @@ export class RouterCore<
         trimPathRight(nextTo) as keyof typeof this.routesByPath
       ] as AnyRoute | undefined
 
-      const isTemplate = nextTo.includes('$')
+      const isTemplate = !dest.leaveParams && nextTo.includes('$')
       let destRoutes: ReadonlyArray<AnyRoute>
       if (destRoute) {
         destRoutes = destRoute._branch ??= buildRouteBranch(destRoute)
@@ -2054,7 +2055,7 @@ export class RouterCore<
           : EMPTY_RECORD,
       )
 
-      const nextPathname = opts.leaveParams
+      const nextPathname = dest.leaveParams
         ? // Keep path params uninterpolated for matchRoute/template matching.
           nextTo
         : normalizeProtocolRelative(
@@ -2073,7 +2074,7 @@ export class RouterCore<
       if (
         process.env.NODE_ENV !== 'production' &&
         destRoute &&
-        !opts.leaveParams
+        !dest.leaveParams
       ) {
         try {
           const foundRoute = matchPathname(this, nextPathname)[2]

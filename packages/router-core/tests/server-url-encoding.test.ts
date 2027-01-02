@@ -75,6 +75,33 @@ describe.each([false, true])('SSR URL encoding (rewrite: %s)', (rewrite) => {
     },
   )
 
+  test('serves a param whose value is a literal $value without redirecting', async () => {
+    const { router, paramRoute } = setupRouter()
+
+    const response = await loadServerResponse(router, '/params/$value')
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Location')).toBeNull()
+    expect(
+      router.state.matches.find((item) => item.routeId === paramRoute.id)
+        ?.params,
+    ).toEqual({ value: '$value' })
+  })
+
+  test.each(['/$value', '/admin/$value', '/assets/$value/profile'])(
+    'answers %s with a 404 instead of a redirect',
+    async (path) => {
+      const { router, loaderCalls } = setupRouter()
+
+      const response = await loadServerResponse(router, path)
+
+      expect(response.status).toBe(404)
+      expect(response.headers.get('Location')).toBeNull()
+      expect(loaderCalls).toEqual([])
+      expect(router.state.location.pathname).toBe(path)
+    },
+  )
+
   test.each(staticPaths)('loads the ordinary route %s', async (path) => {
     const { router, loaderCalls } = setupRouter()
 
@@ -128,3 +155,30 @@ describe.each([false, true])('SSR URL encoding (rewrite: %s)', (rewrite) => {
     },
   )
 })
+
+test.each(['intro', '$slug'])(
+  'validates the search of /docs/%s in strict mode',
+  async (slug) => {
+    const rootRoute = new BaseRootRoute()
+    const docsRoute = new BaseRoute({
+      getParentRoute: () => rootRoute,
+      path: '/docs/$',
+      validateSearch: (search: Record<string, unknown>) => ({
+        page: Number(search.page ?? 1),
+      }),
+    })
+    const setup = () =>
+      createTestRouter({
+        routeTree: rootRoute.addChildren([docsRoute]),
+        isServer: true,
+        search: { strict: true },
+      })
+
+    const valid = await loadServerResponse(setup(), `/docs/${slug}?page=2`)
+    expect(valid.status).toBe(200)
+
+    const missing = await loadServerResponse(setup(), `/docs/${slug}`)
+    expect(missing.status).toBe(307)
+    expect(missing.headers.get('Location')).toBe(`/docs/${slug}?page=1`)
+  },
+)
