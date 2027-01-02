@@ -1,11 +1,22 @@
 import React from 'react'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { createRoot } from 'react-dom/client'
 
 import { z } from 'zod'
 import {
+  RouterContextProvider,
   RouterProvider,
   createBrowserHistory,
+  createControlledPromise,
   createMemoryHistory,
   createRootRoute,
   createRoute,
@@ -591,5 +602,55 @@ describe('useBlocker', () => {
         to: 'https://example.com',
       }),
     ).resolves.toBeUndefined()
+  })
+
+  describe('between the commit and the passive effects', () => {
+    beforeEach(() => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    async function runAfterCommit<T>(callback: () => T): Promise<Awaited<T>> {
+      const router = createRouter({ routeTree: createRootRoute(), history })
+      const committed = createControlledPromise<void>()
+
+      function Guarded() {
+        useBlocker({ shouldBlockFn: () => true })
+        // The microtask runs before the task that flushes passive effects.
+        React.useLayoutEffect(() => queueMicrotask(committed.resolve), [])
+        return null
+      }
+
+      const root = createRoot(document.createElement('div'))
+      onTestFinished(() => root.unmount())
+      React.startTransition(() => {
+        root.render(
+          <RouterContextProvider router={router}>
+            <Guarded />
+          </RouterContextProvider>,
+        )
+      })
+
+      await committed
+      return await callback()
+    }
+
+    test('prevents an unload', async () => {
+      const event = new Event('beforeunload', { cancelable: true })
+
+      await runAfterCommit(() => window.dispatchEvent(event))
+
+      expect(event.defaultPrevented).toBe(true)
+    })
+
+    test('blocks a navigation', async () => {
+      await runAfterCommit(() => history.push('/away'))
+      await new Promise((resolve) => setTimeout(resolve))
+
+      expect(window.location.pathname).toBe('/')
+    })
   })
 })

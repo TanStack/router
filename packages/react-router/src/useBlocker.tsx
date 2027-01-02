@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { useRouter } from './useRouter'
+import { useLayoutEffect } from './utils'
 import type {
   BlockerFnArgs,
   HistoryAction,
@@ -173,7 +174,7 @@ export function useBlocker(
     reset: undefined,
   })
 
-  React.useEffect(() => {
+  useLayoutEffect(() => {
     const blockerFnComposed = async (blockerFnArgs: BlockerFnArgs) => {
       function getLocation(
         location: HistoryLocation,
