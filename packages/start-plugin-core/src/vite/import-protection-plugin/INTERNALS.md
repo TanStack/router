@@ -22,20 +22,24 @@ usage lookup, source locations, and mock code generation live under
 
 ## Plugin Shape
 
-`importProtectionPlugin()` returns two Vite plugins:
+`importProtectionPlugin()` returns three Vite plugins:
 
 1. `tanstack-start-core:import-protection`
-2. `tanstack-start-core:import-protection-transform-cache`
+2. `tanstack-start-core:import-protection-build-candidates`
+3. `tanstack-start-core:import-protection-transform-cache`
 
 The first plugin owns resolve-time detection, virtual-module resolution,
 reporting decisions, build survival checks, dev-server capture, HMR invalidation,
 and perf flushing.
 
-The second plugin owns transformed-result caching, selective diagnostic sourcemap
+The second plugin only runs in builds without `build.sourcemap`. It keeps
+diagnostic candidates as they are before Vite compiles them.
+
+The third plugin owns transformed-result caching, selective diagnostic sourcemap
 capture, self-denial transforms, post-transform import graph updates, dev
 pending-violation verification, and dev import rewrites.
 
-Both plugins use `applyToEnvironment()` and only run for Start environments:
+All plugins use `applyToEnvironment()` and only run for Start environments:
 
 - `client`
 - `ssr`
@@ -52,13 +56,13 @@ The Vite adapter uses hook filters to reduce avoidable JS hook calls:
 - `resolveId.filter.id.exclude` skips most `\0` and `virtual:` ids, while still
   allowing import-protection virtual ids through.
 - `load.filter.id` only handles resolved import-protection virtual-module ids.
-- `transform.filter.id.include` limits transform-cache work to JS/TS module ids
-  matching `/\.[cm]?[tj]sx?($|\?)/`.
+- `transform.filter.id.include` limits build-candidate and transform-cache work to
+  JS/TS module ids matching `/\.[cm]?[tj]sx?($|\?)/`.
 
 The runtime checks still keep defensive early returns for internal virtual ids
 and out-of-scope importers.
 
-## Why Vite Uses Two Plugins
+## Why Vite Uses Three Plugins
 
 Vite discovers many violations in `resolveId`, but accurate source locations and
 post-transform graph truth require code that only exists later.
@@ -67,6 +71,8 @@ The adapter splits responsibilities:
 
 - `resolveId` detects, classifies, defers or reports, records graph edges, and
   substitutes mock ids where needed.
+- The `enforce: 'pre'` transform hook keeps what a build needs to locate a
+  violation if Vite then compiles the module without a sourcemap.
 - The later transform hook caches plugin-input code, selectively captures
   diagnostic sourcemaps, self-denies files, computes post-transform imports, and
   processes pending violations.
@@ -74,6 +80,10 @@ The adapter splits responsibilities:
 The transform-cache plugin runs after `enforce: 'pre'` hooks, including the Start
 compiler. This means it sees the code as it enters this plugin after upstream
 transforms, not the file read from disk.
+
+The build-candidates plugin has to run after the Start compiler and the code
+splitter, which remove safe code that would otherwise be reported.
+`tanStackStartVite()` lists import protection after both.
 
 ## State Model
 
@@ -89,6 +99,8 @@ Per environment, Vite keeps `EnvState` with:
 - `transformResultCache`: transformed code plus optional diagnostic sourcemap.
 - `transformResultKeysByFile`: all cached ids for a physical file, including split variants.
 - `transformResultProvider`: lookup facade used by diagnostic helpers.
+- `uncompiledCandidates`: diagnostic candidates of a build without
+  `build.sourcemap`, as they were before Vite compiled them.
 - `postTransformImports`: resolved imports found after the Start compiler ran.
 - `pendingViolations`: dev mock violations awaiting edge/reachability verification.
 - `deferredBuildViolations`: build violations awaiting tree-shaking survival checks.
@@ -272,22 +284,45 @@ import/export syntax rather than attempting a second import parser.
 - It does nothing if the transform result already has a map.
 - It calls `this.getCombinedSourcemap()` only for diagnostic candidates or a
   confirmed dev mock file violation found during the transform import-resolution loop.
-- It stores the map on the cached `TransformResult` when capture succeeds.
-- It ignores an empty map. Vite generates no maps for TypeScript and JSX in
-  builds without `build.sourcemap`, which leaves the composed map empty.
-- It ignores capture failures; diagnostics then fall back to the importer's
-  file, and to transformed-code locations and snippets when that has no match.
+- It stores the map on the cached `TransformResult` when capture succeeds. A map
+  without mappings does not count, see below.
+- It ignores capture failures; diagnostics then fall back to transformed-code
+  locations and snippets when possible.
 - It records perf counters by reason, currently `candidate` and `devViolation`.
 
-Original source text comes from the code and sourcemaps that reach this plugin.
-Only when a violation is reported for an importer without a captured map does
-`findLocationInFile()` read that importer from disk.
+The adapter does not read original files from disk for diagnostics. Original
+source text comes only from the code and sourcemaps that reach this plugin.
+
+### Builds Without Sourcemaps
+
+Vite 8.4.2 and later compile TypeScript and JSX without a sourcemap in a build
+that does not set `build.sourcemap`. The composed sourcemap is then empty.
+
+The adapter does not turn `build.sourcemap` on. It is Vite's only switch for
+these sourcemaps, applies to every module, is read by other plugins, and makes
+Vite emit the sourcemaps of web workers. Instead, only the importer of a
+violation gets one:
+
+1. The build-candidates plugin keeps the code and composed sourcemap of each
+   diagnostic candidate in `uncompiledCandidates`.
+2. When a violation survived and its importer has no sourcemap,
+   `compileImporter()` compiles the kept code again with Vite's
+   `transformWithOxc()`, now with a sourcemap, and caches the result as the
+   importer's transform result.
+
+A build without violations compiles nothing twice.
+
+An `enforce: 'pre'` plugin listed after Start has not run on the kept code. If it
+removes a usage, the location can be that usage. If the importer has syntax only
+that plugin compiles, `compileImporter()` fails and the violation is reported
+without a location. With `build.sourcemap` both are located correctly.
 
 ## Original Code And Snippets
 
 The transform cache stores transformed code for every in-scope transformed module
 that is not self-denied. It stores a composed sourcemap only when selective
-diagnostic capture succeeds.
+diagnostic capture succeeds. For a module without one, `generateBundle` uses its
+`uncompiledCandidates` entry if it has one.
 
 `sourceLocation` derives original code lazily:
 
@@ -304,11 +339,6 @@ statement. The lookup order is:
 1. First post-compile usage of the denied binding, mapped through the sourcemap.
 2. Original-source unsafe usage from `sourcesContent`, excluding compiler-safe boundary callbacks.
 3. Transformed import-statement location, mapped through the sourcemap.
-
-For an importer without a map, `findLocationInFile()` first looks for 2, then for
-the import statement, in the importer's file. Its snippet comes from that file
-too. Generated positions are used only when the file has no match, such as a
-virtual module.
 
 Before lookup, enrichment builds multiple source candidates from the original
 specifier, resolved paths, root-relative paths, extensionless paths, and

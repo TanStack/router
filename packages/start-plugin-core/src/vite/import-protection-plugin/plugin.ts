@@ -1,6 +1,5 @@
 import { writeFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
-import { normalizePath } from 'vite'
+import { normalizePath, transformWithOxc } from 'vite'
 import { dirname, relative } from 'pathe'
 
 import { escapeRegExp, resolveViteId } from '../../utils'
@@ -71,7 +70,7 @@ import {
   resolveInternalVirtualModuleId,
   resolvedMarkerVirtualModuleId,
 } from './virtualModules'
-import type { PluginOption, ViteDevServer } from 'vite'
+import type { PluginOption, ResolvedConfig, ViteDevServer } from 'vite'
 import type {
   Loc,
   TraceStep,
@@ -367,7 +366,7 @@ export function importProtectionPlugin(
     const startedAt = perf ? performance.now() : 0
     try {
       const map = getCombinedSourcemap()
-      // (empty if a transform returned no map, see `findLocationInFile`)
+      // Empty if Vite compiled the module without a sourcemap.
       if (map?.mappings) {
         result.map = map
         perf?.count(`sourcemap.captured.${reason}`)
@@ -468,6 +467,43 @@ export function importProtectionPlugin(
     }
   }
 
+  /**
+   * Compile the importer of a build violation again, now with a sourcemap, if
+   * Vite generated none.
+   */
+  async function compileImporter(
+    env: EnvState,
+    importer: string,
+    viteConfig: ResolvedConfig,
+  ): Promise<void> {
+    const file = normalizeFilePath(importer)
+    const candidate = env.uncompiledCandidates.get(file)
+    if (!candidate || env.transformResultCache.get(file)?.map) {
+      return
+    }
+
+    try {
+      const { code, map } = await transformWithOxc(
+        candidate.code,
+        candidate.filename ?? file,
+        // A tag that `jsx: 'preserve'` keeps would not be found as a usage.
+        { ...viteConfig.oxc, jsx: { runtime: 'automatic' } },
+        candidate.map,
+        viteConfig,
+      )
+      env.transformResultCache.set(file, {
+        code,
+        filename: file,
+        map,
+        originalCode: undefined,
+        perf,
+      })
+    } catch {
+      // It has syntax that only a later plugin compiles. The diagnostics use
+      // the uncompiled code then.
+    }
+  }
+
   async function enrichViolationInfo(
     provider: TransformResultProvider,
     env: EnvState,
@@ -489,25 +525,17 @@ export function importProtectionPlugin(
     addImporterRelativeSourceCandidates(sourceCandidates, importer, resolved)
 
     if (!info.importerLoc) {
-      const inFile = await findLocationInFile(
+      const loc = await resolveImporterLocation(
         provider,
+        env,
         envType,
         importer,
         sourceCandidates,
       )
-      const loc =
-        inFile?.loc ??
-        (await resolveImporterLocation(
-          provider,
-          env,
-          envType,
-          importer,
-          sourceCandidates,
-        ))
       if (loc) {
         info.importerLoc = loc
         info.snippet = buildCodeSnippet(
-          inFile?.provider ?? provider,
+          provider,
           importer,
           loc,
           undefined,
@@ -539,64 +567,6 @@ export function importProtectionPlugin(
     if (perf) {
       perf.time('violation.enrich', startedAt)
     }
-  }
-
-  /**
-   * Finds the location in the importer's file if its module has no source map:
-   * Vite generates none for TypeScript and JSX in builds without
-   * `build.sourcemap`. The returned provider has the file's code.
-   */
-  async function findLocationInFile(
-    provider: TransformResultProvider,
-    envType: 'client' | 'server',
-    importer: string,
-    sourceCandidates: Iterable<string>,
-  ): Promise<{ loc: Loc; provider: TransformResultProvider } | undefined> {
-    const result = provider.getTransformResult(importer)
-    if (!result || result.map) {
-      return undefined
-    }
-
-    const filename = normalizeFilePath(importer)
-    let code: string
-    try {
-      code = await readFile(filename, 'utf8')
-    } catch {
-      // A virtual module
-      return undefined
-    }
-
-    const fileResult: TransformResult = {
-      code,
-      filename,
-      map: undefined,
-      originalCode: code,
-    }
-    const fileProvider: TransformResultProvider = {
-      getTransformResult: () => fileResult,
-    }
-    const importLocCache = new ImportLocCache()
-    for (const candidate of sourceCandidates) {
-      const loc =
-        findOriginalUsageLocation(
-          fileProvider,
-          importer,
-          candidate,
-          envType,
-          config.root,
-        ) ||
-        (await findImportStatementLocationFromTransformed(
-          fileProvider,
-          importer,
-          candidate,
-          importLocCache,
-          importSpecifierLocationIndex.find,
-        ))
-      if (loc) {
-        return { loc, provider: fileProvider }
-      }
-    }
-    return undefined
   }
 
   async function resolveImporterLocation(
@@ -757,6 +727,7 @@ export function importProtectionPlugin(
               : undefined
           },
         },
+        uncompiledCandidates: new Map(),
         postTransformImports: new Map(),
         serverFnLookupModules: new Set(),
         pendingViolations: new Map(),
@@ -988,6 +959,7 @@ export function importProtectionPlugin(
     envState.seenViolations.clear()
     envState.transformResultCache.clear()
     envState.transformResultKeysByFile.clear()
+    envState.uncompiledCandidates.clear()
     envState.postTransformImports.clear()
     envState.serverFnLookupModules.clear()
     envState.pendingViolations.clear()
@@ -2090,6 +2062,16 @@ export function importProtectionPlugin(
             survivingModules.has(candidate),
           )
 
+        // Positions in compiled code are only useful with a sourcemap.
+        const provider: TransformResultProvider = {
+          getTransformResult(id) {
+            const result = env.transformResultProvider.getTransformResult(id)
+            return result?.map
+              ? result
+              : (env.uncompiledCandidates.get(normalizeFilePath(id)) ?? result)
+          },
+        }
+
         // Check each deferred violation: if its check module survived
         // in the bundle, the import was NOT tree-shaken — real leak.
         const realViolations: Array<ViolationInfo> = []
@@ -2127,8 +2109,9 @@ export function importProtectionPlugin(
 
           if (!survived) continue
 
+          await compileImporter(env, info.importer, this.environment.config)
           await enrichViolationInfo(
-            env.transformResultProvider,
+            provider,
             env,
             info.env,
             info.envType,
@@ -2167,6 +2150,56 @@ export function importProtectionPlugin(
         perf?.count('closeBundle.calls')
         perf?.count(`closeBundle.env.${envName}`)
         perf?.flush(config.root, envName)
+      },
+    },
+    {
+      // Keeps diagnostic candidates as they are after the Start compiler and the
+      // code splitter: a build without `build.sourcemap` compiles TypeScript and
+      // JSX without a sourcemap. See `compileImporter()`.
+      name: 'tanstack-start-core:import-protection-build-candidates',
+      enforce: 'pre',
+      apply: 'build',
+
+      applyToEnvironment(env) {
+        if (!config.enabled || env.config.build.sourcemap) return false
+        return environmentNames.has(env.name)
+      },
+
+      transform: {
+        filter: {
+          id: {
+            include: [/\.[cm]?[tj]sx?($|\?)/],
+          },
+        },
+        handler(code, id) {
+          const envName = this.environment.name
+          const file = normalizeFilePath(id)
+          if (
+            !shouldCheckImporter(file) ||
+            !shouldCaptureDiagnosticSourceMap(
+              code,
+              getImportProtectionEnvType(config, envName),
+              getRulesForEnvironment(envName),
+            )
+          ) {
+            return
+          }
+
+          const candidate: TransformResult = {
+            code,
+            // The query can name the language: `App.vue?vue&type=script&lang.ts`.
+            filename: normalizePath(id),
+            map: undefined,
+            originalCode: undefined,
+            perf,
+          }
+          captureDiagnosticSourceMap(
+            candidate,
+            () => this.getCombinedSourcemap(),
+            'candidate',
+          )
+          getEnv(envName).uncompiledCandidates.set(file, candidate)
+        },
       },
     },
     {

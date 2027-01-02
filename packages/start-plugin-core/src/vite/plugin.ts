@@ -261,18 +261,19 @@ export function tanStackStartVite(
         corePluginOpts.serverFnProviderModuleDirectives,
       providerEnvName: serverFnProviderEnv,
     }),
-    importProtectionPlugin({
-      getConfig,
-      framework: corePluginOpts.framework,
-      environments,
-      providerEnvName: serverFnProviderEnv,
-    }),
     tanStackStartRouter(
       normalizedStartPluginOpts,
       getConfig,
       corePluginOpts,
       isTestRun,
     ),
+    // After the code splitter, which removes server-only options of routes.
+    importProtectionPlugin({
+      getConfig,
+      framework: corePluginOpts.framework,
+      environments,
+      providerEnvName: serverFnProviderEnv,
+    }),
     loadEnvPlugin(),
     testRunRouterEntryPlugin(),
     createDevClientEntryPlugin({
