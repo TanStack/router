@@ -1,6 +1,10 @@
 import { describe, expectTypeOf, test } from 'vitest'
 
-import type { PartialMergeAll } from '@tanstack/router-core'
+import type {
+  AnyStandardSchemaValidateIssue,
+  AnyValidator,
+  PartialMergeAll,
+} from '@tanstack/router-core'
 
 describe('PartialMergeAll', () => {
   test('should be `undefined` if `TUnion` is `undefined`', () => {
@@ -56,5 +60,25 @@ describe('PartialMergeAll', () => {
     expectTypeOf<PartialMergeAll<{ foo: string } | {}>>().toEqualTypeOf<{
       foo?: string
     }>()
+  })
+})
+
+describe('Standard Schema issue paths', () => {
+  test('should accept PropertyKey and wrapped path segments in AnyValidator', () => {
+    const issues = [
+      {
+        message: 'Invalid field',
+        path: [Symbol('field'), { key: 'name' }, 1],
+      },
+    ] as const satisfies ReadonlyArray<AnyStandardSchemaValidateIssue>
+
+    const validator = {
+      '~standard': {
+        types: { input: {}, output: {} },
+        validate: () => ({ issues }),
+      },
+    } satisfies AnyValidator
+
+    expectTypeOf(validator).toMatchTypeOf<AnyValidator>()
   })
 })

@@ -1,6 +1,7 @@
 import { isServer } from '@tanstack/router-core/isServer'
 import type { RouteIds } from './routeInfo'
 import type { AnyRouter } from './router'
+import type { AnyStandardSchemaValidateIssue } from './validators'
 
 export type Awaitable<T> = T | Promise<T>
 export type NoInfer<T> = [T][T extends any ? 0 : never]
@@ -749,4 +750,40 @@ export function buildDevStylesUrl(
   // Build normalized basepath: empty string for root, or '/path' for non-root
   const normalizedBasepath = trimmedBasepath === '' ? '' : `/${trimmedBasepath}`
   return `${normalizedBasepath}/@tanstack-start/styles.css?routes=${encodeURIComponent(routeIds.join(','))}`
+}
+
+/**
+ * Safely serialize Standard Schema validation issues into a human-readable
+ * string without using JSON.stringify, which throws on non-serializable
+ * values such as BigInt, Symbol, Map, or Set.
+ *
+ * - Preserves each issue's message.
+ * - Escapes backslashes and dots in path keys so ['a.b'] and ['a\\', 'b']
+ *   remain distinguishable.
+ * - Treats '__proto__' as a literal key (never as prototype access).
+ * - Ignores non-serializable extra properties instead of throwing.
+ */
+const pathSegmentKey = (
+  key: PropertyKey | { readonly key: PropertyKey },
+): string =>
+  typeof key === 'object' && key !== null && 'key' in key
+    ? String(key.key)
+    : String(key)
+
+export function formatStandardSchemaIssues(
+  issues: ReadonlyArray<AnyStandardSchemaValidateIssue>,
+): string {
+  return issues
+    .map((issue) => {
+      const message = issue.message ?? 'Validation failed'
+      const path = issue.path
+        ? ' [' +
+          issue.path
+            .map((key) => pathSegmentKey(key).replace(/[\\.]/g, '\\$&'))
+            .join('.') +
+          ']'
+        : ''
+      return `${message}${path}`
+    })
+    .join('\n')
 }
