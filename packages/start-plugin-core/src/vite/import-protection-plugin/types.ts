@@ -51,6 +51,11 @@ export interface EnvState {
   transformResultCache: Map<string, TransformResult>
   transformResultKeysByFile: Map<string, Set<string>>
   transformResultProvider: TransformResultProvider
+  /**
+   * Diagnostic candidates of a build without `build.sourcemap` by file, as they
+   * were before Vite compiled them.
+   */
+  uncompiledCandidates: Map<string, TransformResult>
   postTransformImports: Map<string, Set<string>>
   pendingViolations: Map<string, Array<PendingViolation>>
   deferredBuildViolations: Array<DeferredBuildViolation>

@@ -28,7 +28,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRsbuild } from '@rsbuild/core'
 import { createBuilder, createLogger, createServer } from 'vite'
 import { onTestFinished } from 'vitest'
-import type { ViteDevServer } from 'vite'
+import type { Plugin, ViteDevServer } from 'vite'
 
 /** The options of `tanstackStart()`. */
 export type StartOptions = Record<string, unknown>
@@ -170,11 +170,15 @@ export interface StartBuild {
   warnings: Array<string>
 }
 
-/** Builds the app as `vite build` or `rsbuild build` does. */
+/**
+ * Builds the app as `vite build` or `rsbuild build` does. A Vite build runs
+ * the `vitePlugins` too, listed after Start's.
+ */
 export async function buildStartApp(
   app: StartApp,
   bundler: 'vite' | 'rsbuild',
   options: StartOptions = {},
+  vitePlugins: Array<Plugin> = [],
 ): Promise<StartBuild> {
   const plugin = await startPlugin(app, bundler, options)
   const { customLogger, warnings } = warningCollector()
@@ -183,7 +187,7 @@ export async function buildStartApp(
       root: app.root,
       configFile: false,
       customLogger,
-      plugins: [plugin],
+      plugins: [plugin, ...vitePlugins],
     })
     await builder.buildApp()
   } else {
