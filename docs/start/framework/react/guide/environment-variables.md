@@ -387,10 +387,10 @@ export {}
 
 ### Runtime Validation
 
-Use Zod for runtime validation of environment variables:
+Use Zod for runtime validation of environment variables. Keep the server and client schemas in separate files: in the browser `process.env` has no server variables, so a shared file would fail as soon as client code imports it.
 
 ```typescript
-// src/config/env.ts
+// src/config/env.server.ts
 import { z } from 'zod'
 
 const envSchema = z.object({
@@ -399,6 +399,14 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']),
 })
 
+// Call this per-request, inside `.handler()` or middleware `.server()`
+export const getServerEnv = () => envSchema.parse(process.env)
+```
+
+```typescript
+// src/config/env.ts
+import { z } from 'zod'
+
 const clientEnvSchema = z.object({
   VITE_APP_NAME: z.string(),
   VITE_API_URL: z.url(),
@@ -406,20 +414,11 @@ const clientEnvSchema = z.object({
   VITE_AUTH0_CLIENT_ID: z.string(),
 })
 
-// Validate server environment
-// NOTE: Module-level parse runs at module load. Fine for Node.js;
-// on Cloudflare Workers (and other edge runtimes) `process.env` is
-// empty at module load, so wrap this in a function and call it
-// inside `.handler()` instead:
-//
-//   export const getServerEnv = () => envSchema.parse(process.env)
-//
-// Then read `getServerEnv()` per-request from server functions/middleware.
-export const serverEnv = envSchema.parse(process.env)
-
-// Validate client environment (build-time, always safe)
+// Only public variables, so this is safe to import anywhere
 export const clientEnv = clientEnvSchema.parse(import.meta.env)
 ```
+
+[Import protection](./import-protection.md) blocks `*.server.*` files in client code, so the server schema can't end up in the browser by accident.
 
 ## Security Best Practices
 
